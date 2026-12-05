@@ -56,7 +56,7 @@ export type Dict = {
     privacy: string
   }
   errors: Record<
-    'name' | 'phone' | 'email' | 'party' | 'date' | 'slot' | 'past' | 'closed' | 'full' | 'generic',
+    'name' | 'phone' | 'email' | 'party' | 'date' | 'slot' | 'past' | 'closed' | 'full' | 'too_many' | 'generic',
     string
   >
   done: {
@@ -138,6 +138,7 @@ export const DICTS: Record<Lang, Dict> = {
       past: 'Esa hora ya ha pasado.',
       closed: 'Ese día el restaurante está cerrado.',
       full: 'Esa hora acaba de llenarse. Elige otra, por favor.',
+      too_many: 'Ya tienes reservas a tu nombre para esas fechas. Para más, escríbenos por WhatsApp.',
       generic: 'No se pudo completar la reserva. Inténtalo de nuevo o llámanos.',
     },
     done: {
@@ -213,6 +214,7 @@ export const DICTS: Record<Lang, Dict> = {
       past: 'That time has already passed.',
       closed: 'The restaurant is closed that day.',
       full: 'That time has just filled up. Please choose another.',
+      too_many: 'You already have bookings for those dates. For more, message us on WhatsApp.',
       generic: 'The booking could not be completed. Please try again or call us.',
     },
     done: {
@@ -288,6 +290,7 @@ export const DICTS: Record<Lang, Dict> = {
       past: 'Diese Uhrzeit ist bereits vorbei.',
       closed: 'An diesem Tag ist das Restaurant geschlossen.',
       full: 'Diese Uhrzeit ist gerade ausgebucht. Bitte wählen Sie eine andere.',
+      too_many: 'Sie haben für diese Tage schon Reservierungen. Für weitere schreiben Sie uns auf WhatsApp.',
       generic: 'Die Reservierung konnte nicht abgeschlossen werden. Bitte erneut versuchen oder anrufen.',
     },
     done: {

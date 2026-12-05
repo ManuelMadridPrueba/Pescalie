@@ -30,6 +30,8 @@ export default async function AdminPage() {
     .order('reservation_time', { ascending: true })
 
   const reservations = (data ?? []) as Reservation[]
+  // Con la migración 002 solo ven datos las cuentas dadas de alta en public.staff.
+  const { data: isStaff } = await supabase.rpc('is_staff')
   const { data: specialData } = await supabase.from('special_days').select('day, is_open, note')
   const specialDays = (specialData ?? []) as SpecialDay[]
 
@@ -53,7 +55,13 @@ export default async function AdminPage() {
       </header>
 
       <div className="mx-auto max-w-4xl px-5 py-8">
-        {error ? (
+        {isStaff === false ? (
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            Tu cuenta no está dada de alta en el equipo, así que no puede ver reservas. Añádela a la tabla
+            <code className="mx-1 rounded bg-background px-1 py-0.5">staff</code>
+            desde el editor SQL de Supabase (instrucciones en scripts/002).
+          </div>
+        ) : error ? (
           <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             No se pudieron cargar las reservas. Asegúrate de haber ejecutado el script
             <code className="mx-1 rounded bg-background px-1 py-0.5">scripts/002_mesas_y_dias_especiales.sql</code>

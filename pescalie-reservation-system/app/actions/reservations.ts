@@ -28,6 +28,7 @@ export type ReservationError =
   | 'past'
   | 'closed'
   | 'full'
+  | 'too_many'
   | 'generic'
 
 export type CreateReservationResult = { ok: true; id: string } | { ok: false; error: ReservationError }
@@ -83,6 +84,9 @@ export async function createReservationAction(input: CreateReservationInput): Pr
       slot_invalid: 'slot',
       party_size_invalid: 'party',
       missing_fields: 'generic',
+      invalid_fields: 'generic',
+      too_far: 'date',
+      too_many: 'too_many',
     }
     return { ok: false, error: map[result?.error ?? ''] ?? 'generic' }
   }

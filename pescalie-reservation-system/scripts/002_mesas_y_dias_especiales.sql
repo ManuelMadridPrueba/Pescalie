@@ -4,8 +4,8 @@
 -- horario por días de la semana y días especiales (festivos que abrimos,
 -- días que cerramos).
 --
--- Cómo aplicarla: pega este archivo entero en el editor SQL de Supabase y
--- ejecútalo una vez. No borra datos. Las funciones antiguas siguen existiendo
+-- Cómo aplicarla: cambia el email de la sección 1b, pega este archivo entero en
+-- el editor SQL de Supabase y ejecútalo una vez. No borra datos. Las funciones antiguas siguen existiendo
 -- para que la web publicada no se rompa mientras se despliega la nueva; al
 -- final hay un bloque comentado para retirarlas cuando la nueva esté en línea.
 -- =============================================================================
@@ -22,6 +22,44 @@ alter table public.reservations alter column tables_needed set default 1;
 
 alter table public.reservations add column if not exists lang text not null default 'es';
 alter table public.reservations add column if not exists tags text[] not null default '{}';
+
+-- -----------------------------------------------------------------------------
+-- 1b. Equipo: solo estas cuentas ven y cambian reservas.
+--     Antes bastaba con tener cualquier cuenta de Supabase Auth; si el registro
+--     público está activado, un desconocido podía crearse una y leer los datos
+--     personales de todas las reservas.
+-- -----------------------------------------------------------------------------
+create table if not exists public.staff (
+  user_id uuid primary key,
+  created_at timestamptz not null default now()
+);
+alter table public.staff enable row level security;
+-- Nadie lee ni escribe esta tabla desde la web; se gestiona en el editor SQL.
+
+create or replace function public.is_staff()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.staff s where s.user_id = auth.uid());
+$$;
+revoke execute on function public.is_staff() from public;
+grant execute on function public.is_staff() to authenticated;
+
+-- ANTES DE EJECUTAR: pon aquí el email con el que entras al panel.
+-- Solo esa cuenta (y las que añadas igual) verá las reservas.
+-- No se copian todas las cuentas: si alguien se hubiera registrado por su cuenta, entraría también.
+insert into public.staff (user_id)
+  select id from auth.users where lower(email) = lower('CAMBIA_ESTE_EMAIL@ejemplo.com')
+on conflict do nothing;
+-- Comprueba quién es del equipo:
+--   select u.email, s.created_at from public.staff s join auth.users u on u.id = s.user_id;
+-- Y en Supabase > Authentication > Sign In / Providers, desactiva «Allow new users to sign up».
+
+drop policy if exists "reservations_select_authenticated" on public.reservations;
+drop policy if exists "reservations_select_staff" on public.reservations;
+create policy "reservations_select_staff" on public.reservations for select to authenticated using (public.is_staff());
+drop policy if exists "reservations_update_authenticated" on public.reservations;
+drop policy if exists "reservations_update_staff" on public.reservations;
+create policy "reservations_update_staff" on public.reservations for update to authenticated
+  using (public.is_staff()) with check (public.is_staff());
 
 -- -----------------------------------------------------------------------------
 -- 2. Ajustes del restaurante (una sola fila)
@@ -44,7 +82,7 @@ alter table public.booking_settings enable row level security;
 drop policy if exists "settings_read_all" on public.booking_settings;
 create policy "settings_read_all" on public.booking_settings for select to anon, authenticated using (true);
 drop policy if exists "settings_update_staff" on public.booking_settings;
-create policy "settings_update_staff" on public.booking_settings for update to authenticated using (true) with check (true);
+create policy "settings_update_staff" on public.booking_settings for update to authenticated using (public.is_staff()) with check (public.is_staff());
 
 -- -----------------------------------------------------------------------------
 -- 3. Días especiales: abrir un festivo que cae en lunes o martes, o cerrar un día
@@ -52,7 +90,7 @@ create policy "settings_update_staff" on public.booking_settings for update to a
 create table if not exists public.special_days (
   day date primary key,
   is_open boolean not null,
-  note text,
+  note text check (note is null or length(note) <= 120),
   created_at timestamptz not null default now()
 );
 
@@ -60,7 +98,7 @@ alter table public.special_days enable row level security;
 drop policy if exists "special_days_read_all" on public.special_days;
 create policy "special_days_read_all" on public.special_days for select to anon, authenticated using (true);
 drop policy if exists "special_days_write_staff" on public.special_days;
-create policy "special_days_write_staff" on public.special_days for all to authenticated using (true) with check (true);
+create policy "special_days_write_staff" on public.special_days for all to authenticated using (public.is_staff()) with check (public.is_staff());
 
 -- Festivos nacionales que caen en lunes o martes (comprobados).
 -- Añade aquí o desde el panel los festivos de Canarias y de San Bartolomé de Tirajana.
@@ -94,7 +132,8 @@ create or replace function public.open_days(p_from date, p_to date)
 returns setof date language sql stable security definer set search_path = '' as $$
   select d::date
   from generate_series(p_from, least(p_to, p_from + 120), interval '1 day') d
-  where public.is_open_day(d::date);
+  where p_from is not null and p_to is not null
+    and public.is_open_day(d::date);
 $$;
 
 -- Disponibilidad de un día: por cada hora de reserva, cuántas mesas quedan
@@ -108,7 +147,7 @@ declare
 begin
   select * into s from public.booking_settings limit 1;
 
-  if not public.is_open_day(p_date) or p_date < v_now::date then
+  if p_date is null or not public.is_open_day(p_date) or p_date < v_now::date or p_date > v_now::date + 120 then
     return json_build_object('open', false, 'slots', '[]'::json);
   end if;
 
@@ -173,8 +212,30 @@ declare
   v_free int;
   v_id uuid;
   v_now timestamp := (now() at time zone 'Atlantic/Canary');
+  v_phone_digits text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+  v_same_day int;
+  v_future int;
 begin
   select * into s from public.booking_settings limit 1;
+
+  -- Esta función se puede llamar directamente con la clave pública (anon),
+  -- sin pasar por la web: todas las comprobaciones tienen que estar aquí.
+  if p_date is null or p_time is null then
+    return json_build_object('ok', false, 'error', 'missing_fields');
+  end if;
+  if length(coalesce(p_name, '')) > 120 or length(coalesce(p_phone, '')) > 30
+     or length(coalesce(p_email, '')) > 200 or length(coalesce(p_notes, '')) > 1000
+     or coalesce(cardinality(p_tags), 0) > 5
+     or not (coalesce(p_tags, '{}') <@ array['terrace','highchair','allergies','celebration','salt_fish']) then
+    return json_build_object('ok', false, 'error', 'invalid_fields');
+  end if;
+  if length(v_phone_digits) < 6 or length(v_phone_digits) > 15
+     or p_email !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then
+    return json_build_object('ok', false, 'error', 'invalid_fields');
+  end if;
+  if p_date > v_now::date + 120 then
+    return json_build_object('ok', false, 'error', 'too_far');
+  end if;
 
   if p_party_size is null or p_party_size < 1 or p_party_size > s.max_online_party then
     return json_build_object('ok', false, 'error', 'party_size_invalid');
@@ -203,14 +264,18 @@ begin
   -- Una reserva a la vez por día: el recuento no puede quedarse viejo.
   perform pg_advisory_xact_lock(hashtextextended('booking|' || p_date::text, 0));
 
-  select s.total_tables - coalesce(max(used), 0) into v_free
-  from (
-    select g, (select coalesce(sum(r.tables_needed), 0) from public.reservations r
-               where r.reservation_date = p_date and r.status = 'confirmada'
-                 and public.hhmm_to_min(r.reservation_time) <= g
-                 and g < public.hhmm_to_min(r.reservation_time) + s.duration_minutes) as used
-    from generate_series(v_start, v_start + s.duration_minutes - s.slot_step_minutes, s.slot_step_minutes) g
-  ) t;
+  v_free := public.free_tables_at(p_date, v_start);
+
+  -- Freno al abuso: como mucho 2 reservas el mismo día y 4 futuras por teléfono o email.
+  select count(*) into v_same_day from public.reservations r
+  where r.status = 'confirmada' and r.reservation_date = p_date
+    and (regexp_replace(r.phone, '\D', '', 'g') = v_phone_digits or lower(r.email) = lower(trim(p_email)));
+  select count(*) into v_future from public.reservations r
+  where r.status = 'confirmada' and r.reservation_date >= v_now::date
+    and (regexp_replace(r.phone, '\D', '', 'g') = v_phone_digits or lower(r.email) = lower(trim(p_email)));
+  if v_same_day >= 2 or v_future >= 4 then
+    return json_build_object('ok', false, 'error', 'too_many');
+  end if;
 
   if v_tables > v_free then
     return json_build_object('ok', false, 'error', 'no_capacity', 'free_tables', greatest(v_free, 0));
@@ -228,15 +293,94 @@ begin
 end;
 $$;
 
+-- Mesas que ocupa cada reserva: se calculan siempre en la base de datos,
+-- también para las que lleguen por la función antigua.
+create or replace function public.set_tables_needed()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.tables_needed := greatest(1, ceil(new.party_size::numeric /
+    coalesce((select s.seats_per_table from public.booking_settings s limit 1), 4))::int);
+  return new;
+end;
+$$;
+drop trigger if exists reservations_tables_needed on public.reservations;
+create trigger reservations_tables_needed before insert or update of party_size on public.reservations
+  for each row execute function public.set_tables_needed();
+
+-- Mesas libres durante toda la duración a partir de una hora (sin contar una reserva concreta).
+create or replace function public.free_tables_at(p_date date, p_start int, p_exclude uuid default null)
+returns integer language sql stable security definer set search_path = '' as $$
+  select s.total_tables - coalesce(max(t.used), 0)::int
+  from public.booking_settings s,
+  lateral (
+    select g, (select coalesce(sum(r.tables_needed), 0) from public.reservations r
+               where r.reservation_date = p_date and r.status = 'confirmada'
+                 and (p_exclude is null or r.id <> p_exclude)
+                 and public.hhmm_to_min(r.reservation_time) <= g
+                 and g < public.hhmm_to_min(r.reservation_time) + s.duration_minutes) as used
+    from generate_series(p_start, p_start + s.duration_minutes - s.slot_step_minutes, s.slot_step_minutes) g
+  ) t
+  group by s.total_tables;
+$$;
+revoke execute on function public.free_tables_at(date, int, uuid) from public;
+
+-- Reactivar una reserva cancelada desde el panel, solo si sus mesas siguen libres.
+create or replace function public.reactivate_booking(p_id uuid)
+returns json language plpgsql security definer set search_path = '' as $$
+declare
+  r public.reservations;
+  v_free int;
+begin
+  if not public.is_staff() then
+    return json_build_object('ok', false, 'error', 'forbidden');
+  end if;
+  select * into r from public.reservations where id = p_id;
+  if not found then
+    return json_build_object('ok', false, 'error', 'not_found');
+  end if;
+  if r.status = 'confirmada' then
+    return json_build_object('ok', true);
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended('booking|' || r.reservation_date::text, 0));
+  v_free := public.free_tables_at(r.reservation_date, public.hhmm_to_min(r.reservation_time), r.id);
+  if r.tables_needed > v_free then
+    return json_build_object('ok', false, 'error', 'no_capacity', 'free_tables', greatest(v_free, 0));
+  end if;
+  update public.reservations set status = 'confirmada' where id = p_id;
+  return json_build_object('ok', true);
+end;
+$$;
+revoke execute on function public.reactivate_booking(uuid) from public;
+grant execute on function public.reactivate_booking(uuid) to authenticated;
+
+-- La web antigua (todavía publicada) llama a estas dos funciones: pasan a usar
+-- las reglas nuevas, así nadie puede saltárselas llamándolas directamente.
+create or replace function public.create_reservation(
+  p_date date, p_time text, p_party_size integer,
+  p_name text, p_phone text, p_email text, p_notes text
+)
+returns json language sql security definer set search_path = '' as $$
+  select public.create_booking(p_date, p_time, p_party_size, p_name, p_phone, p_email, p_notes, '{}', 'es');
+$$;
+
+create or replace function public.available_capacity(p_date date, p_time text)
+returns integer language sql stable security definer set search_path = '' as $$
+  select case
+    when p_time !~ '^\d{2}:\d{2}$' or not public.is_open_day(p_date) then 0
+    else greatest(0, public.free_tables_at(p_date, public.hhmm_to_min(p_time)))
+         * (select s.seats_per_table from public.booking_settings s limit 1)
+  end;
+$$;
+
 grant execute on function public.is_open_day(date) to anon, authenticated;
 grant execute on function public.open_days(date, date) to anon, authenticated;
 grant execute on function public.day_availability(date) to anon, authenticated;
 grant execute on function public.create_booking(date, text, integer, text, text, text, text, text[], text) to anon, authenticated;
 
 -- -----------------------------------------------------------------------------
--- 5. Cuando la web nueva esté publicada y funcionando, ejecuta esto para
---    retirar las funciones antiguas (aforo de 120 por turno, sin duración):
+-- 5. Opcional, cuando la web nueva esté publicada: las funciones antiguas ya
+--    aplican las reglas nuevas, pero se pueden retirar del todo con:
 --
--- revoke execute on function public.create_reservation(date, text, integer, text, text, text, text) from anon, authenticated;
--- revoke execute on function public.available_capacity(date, text) from anon, authenticated;
+-- revoke execute on function public.create_reservation(date, text, integer, text, text, text, text) from public, anon, authenticated;
+-- revoke execute on function public.available_capacity(date, text) from public, anon, authenticated;
 -- -----------------------------------------------------------------------------

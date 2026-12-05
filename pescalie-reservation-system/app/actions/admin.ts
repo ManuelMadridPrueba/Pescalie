@@ -11,6 +11,15 @@ export async function signOutAction() {
   redirect('/admin/login')
 }
 
+type ServerClient = Awaited<ReturnType<typeof createClient>>
+const NOT_STAFF = { ok: false as const, message: 'Tu cuenta no está dada de alta en el equipo.' }
+
+/** Solo las cuentas de public.staff gestionan reservas (ver scripts/002). */
+async function isStaff(supabase: ServerClient) {
+  const { data } = await supabase.rpc('is_staff')
+  return data === true
+}
+
 export type UpdateStatusResult = { ok: true } | { ok: false; message: string }
 
 export async function updateReservationStatus(
@@ -31,14 +40,28 @@ export async function updateReservationStatus(
     return { ok: false, message: 'Sesión expirada. Vuelve a iniciar sesión.' }
   }
 
-  const { error } = await supabase
-    .from('reservations')
-    .update({ status })
-    .eq('id', id)
+  if (!(await isStaff(supabase))) return NOT_STAFF
 
-  if (error) {
-    console.error('[v0] updateReservationStatus error:', error.message)
-    return { ok: false, message: 'No se pudo actualizar el estado.' }
+  if (status === 'confirmada') {
+    // Reactivar: la base de datos comprueba que sus mesas sigan libres.
+    const { data, error } = await supabase.rpc('reactivate_booking', { p_id: id })
+    const r = data as { ok: boolean; error?: string; free_tables?: number } | null
+    if (error || !r?.ok) {
+      if (error) console.error('[admin] reactivate_booking:', error.message)
+      return {
+        ok: false,
+        message:
+          r?.error === 'no_capacity'
+            ? `No hay mesas libres para reactivarla (quedan ${r.free_tables ?? 0}). Llama al cliente para otra hora.`
+            : 'No se pudo reactivar la reserva.',
+      }
+    }
+  } else {
+    const { data, error } = await supabase.from('reservations').update({ status }).eq('id', id).select('id')
+    if (error || !data?.length) {
+      if (error) console.error('[admin] updateReservationStatus:', error.message)
+      return { ok: false, message: 'No se pudo actualizar el estado.' }
+    }
   }
 
   revalidatePath('/admin')
@@ -55,6 +78,7 @@ export async function saveSpecialDay(day: string, isOpen: boolean, note: string)
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'Sesión expirada. Vuelve a iniciar sesión.' }
+  if (!(await isStaff(supabase))) return NOT_STAFF
 
   const { error } = await supabase
     .from('special_days')
@@ -73,6 +97,7 @@ export async function deleteSpecialDay(day: string): Promise<SpecialDayResult> {
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return { ok: false, message: 'Sesión expirada. Vuelve a iniciar sesión.' }
+  if (!(await isStaff(supabase))) return NOT_STAFF
   const { error } = await supabase.from('special_days').delete().eq('day', day)
   if (error) {
     console.error('[admin] deleteSpecialDay:', error.message)
