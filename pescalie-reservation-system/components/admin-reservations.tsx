@@ -4,8 +4,11 @@ import { useMemo, useState, useTransition } from 'react'
 import { toast } from 'sonner'
 import { updateReservationStatus } from '@/app/actions/admin'
 import {
-  MAX_CAPACITY,
+  SEATS_PER_TABLE,
+  TOTAL_TABLES,
+  addDaysISO,
   formatLongDate,
+  tablesFor,
   type Reservation,
   type ReservationStatus,
 } from '@/lib/reservations'
@@ -17,6 +20,14 @@ import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 
 type Filter = 'todas' | ReservationStatus
+
+const TAG_LABELS: Record<string, string> = {
+  terrace: 'Terraza',
+  highchair: 'Trona',
+  allergies: 'Alergias',
+  celebration: 'Celebración',
+  salt_fish: 'Pescado a la sal',
+}
 
 export function AdminReservations({
   reservations,
@@ -81,13 +92,21 @@ export function AdminReservations({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">
           <Label htmlFor="filter-date">Fecha</Label>
-          <Input
-            id="filter-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="w-full sm:w-56"
-          />
+          <div className="flex flex-wrap gap-2">
+            <Input
+              id="filter-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="w-full sm:w-56"
+            />
+            <Button variant="outline" size="lg" onClick={() => setDate(initialDate)} aria-pressed={date === initialDate}>
+              Hoy
+            </Button>
+            <Button variant="outline" size="lg" onClick={() => setDate(addDaysISO(initialDate, 1))} aria-pressed={date === addDaysISO(initialDate, 1)}>
+              Mañana
+            </Button>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {(['todas', 'confirmada', 'cancelada'] as Filter[]).map((f) => (
@@ -114,7 +133,7 @@ export function AdminReservations({
         <SummaryStat label="Reservas del día" value={dayRows.length} />
         <SummaryStat label="Confirmadas" value={dayRows.filter((r) => r.status === 'confirmada').length} />
         <SummaryStat label="Canceladas" value={dayRows.filter((r) => r.status === 'cancelada').length} />
-        <SummaryStat label="Comensales" value={confirmedGuests} hint={`aforo/turno ${MAX_CAPACITY}`} />
+        <SummaryStat label="Comensales" value={confirmedGuests} hint={`${TOTAL_TABLES} mesas de ${SEATS_PER_TABLE}; cada reserva ocupa 2 h`} />
       </div>
 
       <p className="text-sm text-muted-foreground">{formatLongDate(date)}</p>
@@ -127,9 +146,9 @@ export function AdminReservations({
       ) : (
         <div className="flex flex-col gap-6">
           {byTurn.map((turn) => {
-            const guests = turn.items
-              .filter((r) => r.status === 'confirmada')
-              .reduce((s, r) => s + r.party_size, 0)
+            const confirmed = turn.items.filter((r) => r.status === 'confirmada')
+            const guests = confirmed.reduce((s, r) => s + r.party_size, 0)
+            const tables = confirmed.reduce((s, r) => s + (r.tables_needed ?? tablesFor(r.party_size)), 0)
             return (
               <div key={turn.time} className="flex flex-col gap-3">
                 <div className="flex items-center justify-between">
@@ -137,7 +156,7 @@ export function AdminReservations({
                     Turno {turn.time}
                   </h3>
                   <span className="text-xs text-muted-foreground tabular-nums">
-                    {guests}/{MAX_CAPACITY} plazas
+                    {guests} pers. en {tables} {tables === 1 ? 'mesa' : 'mesas'}
                   </span>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -203,13 +222,25 @@ function ReservationRow({
             {r.status}
           </Badge>
           <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground tabular-nums">
-            {r.party_size} {r.party_size === 1 ? 'pers.' : 'pers.'}
+            {r.party_size} pers.
           </span>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground">
-          <span>{r.phone}</span>
+          <a className="underline underline-offset-2" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}>
+            {r.phone}
+          </a>
           <span>{r.email}</span>
+          {r.lang && r.lang !== 'es' && <span className="uppercase">{r.lang}</span>}
         </div>
+        {r.tags && r.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {r.tags.map((tag) => (
+              <span key={tag} className="rounded-md border border-border px-1.5 py-0.5 text-xs">
+                {TAG_LABELS[tag] ?? tag}
+              </span>
+            ))}
+          </div>
+        )}
         {r.notes && (
           <p className="mt-1 text-xs italic text-muted-foreground">“{r.notes}”</p>
         )}

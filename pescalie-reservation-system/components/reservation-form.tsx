@@ -1,386 +1,484 @@
 'use client'
 
-import { useEffect, useMemo, useState, useTransition } from 'react'
-import { toast } from 'sonner'
-import { createReservationAction } from '@/app/actions/reservations'
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { createReservationAction, type ReservationError } from '@/app/actions/reservations'
 import { createClient } from '@/lib/supabase/client'
 import {
-  getSlotsForDate,
-  MAX_CAPACITY,
-  MAX_PARTY_SIZE,
+  FEW_TABLES,
+  MAX_ONLINE_PARTY,
+  TAGS,
+  addDaysISO,
+  buildIcs,
   formatLongDate,
+  formatShortDay,
+  tablesFor,
   todayISO,
+  type SlotAvailability,
+  type Tag,
 } from '@/lib/reservations'
-import { Button } from '@/components/ui/button'
+import { DICTS, RESTAURANT, type Lang } from '@/lib/i18n'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
 
-type Availability =
+const DAYS_SHOWN = 28
+
+type Slots =
   | { state: 'idle' }
   | { state: 'loading' }
-  | { state: 'ready'; remaining: number }
+  | { state: 'ready'; slots: SlotAvailability[]; open: boolean }
   | { state: 'error' }
 
-export function ReservationForm() {
+export function ReservationForm({ lang }: { lang: Lang }) {
+  const t = DICTS[lang]
   const today = useMemo(() => todayISO(), [])
 
-  const [date, setDate] = useState(today)
-  const [time, setTime] = useState<string>('')
-  const slots = useMemo(() => getSlotsForDate(date), [date])
-  const [partySize, setPartySize] = useState(2)
+  const [partySize, setPartySize] = useState<number | null>(null)
+  const [date, setDate] = useState('')
+  const [time, setTime] = useState('')
   const [name, setName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [notes, setNotes] = useState('')
-
-  const [availability, setAvailability] = useState<Availability>({ state: 'idle' })
+  const [tags, setTags] = useState<Tag[]>([])
+  const [website, setWebsite] = useState('')
+  const [error, setError] = useState<ReservationError | null>(null)
   const [isPending, startTransition] = useTransition()
-  const [done, setDone] = useState<null | { remaining: number }>(null)
+  const [done, setDone] = useState<null | { id: string }>(null)
+  const [refresh, setRefresh] = useState(0)
 
+  const [openDays, setOpenDays] = useState<Set<string> | null>(null)
+  const [daysError, setDaysError] = useState(false)
+  const [slots, setSlots] = useState<Slots>({ state: 'idle' })
 
-  // Si cambia la fecha y la hora elegida ya no es válida para ese día, la reseteamos.
+  const dateRef = useRef<HTMLDivElement>(null)
+  const timeRef = useRef<HTMLDivElement>(null)
+  const detailsRef = useRef<HTMLDivElement>(null)
+
+  const days = useMemo(() => Array.from({ length: DAYS_SHOWN }, (_, i) => addDaysISO(today, i)), [today])
+
+  // Días abiertos (incluye festivos abiertos y días cerrados desde el panel).
   useEffect(() => {
-    if (time && !slots.some((s) => s.value === time)) {
-      setTime('')
-    }
-  }, [slots, time])
-  // Live capacity check against Supabase whenever date/time changes.
-  useEffect(() => {
-    if (!date || !time) {
-      setAvailability({ state: 'idle' })
+    let cancelled = false
+    const client = safeClient()
+    if (!client) {
+      setDaysError(true)
       return
     }
-    let cancelled = false
-    setAvailability({ state: 'loading' })
-    const supabase = createClient()
-    const handle = setTimeout(async () => {
-      const { data, error } = await supabase.rpc('available_capacity', {
-        p_date: date,
-        p_time: time,
+    client
+      .rpc('open_days', { p_from: today, p_to: addDaysISO(today, DAYS_SHOWN - 1) })
+      .then(({ data, error }) => {
+        if (cancelled) return
+        if (error) {
+          setDaysError(true)
+          return
+        }
+        setOpenDays(new Set((data as string[] | null) ?? []))
       })
-      if (cancelled) return
-      if (error) {
-        setAvailability({ state: 'error' })
-        return
-      }
-      setAvailability({ state: 'ready', remaining: Math.max(0, Number(data) || 0) })
-    }, 250)
     return () => {
       cancelled = true
-      clearTimeout(handle)
     }
-  }, [date, time])
+  }, [today])
 
-  const remaining = availability.state === 'ready' ? availability.remaining : null
-  const overCapacity = remaining !== null && partySize > remaining
+  // Horas libres del día elegido.
+  useEffect(() => {
+    if (!date) return
+    let cancelled = false
+    setSlots({ state: 'loading' })
+    const client = safeClient()
+    if (!client) {
+      setSlots({ state: 'error' })
+      return
+    }
+    client.rpc('day_availability', { p_date: date }).then(({ data, error }) => {
+      if (cancelled) return
+      if (error) {
+        setSlots({ state: 'error' })
+        return
+      }
+      const d = data as { open: boolean; slots: SlotAvailability[] }
+      setSlots({ state: 'ready', open: d.open, slots: d.slots ?? [] })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [date, refresh])
+
+  const need = partySize ? tablesFor(partySize) : 1
+  const readySlots = slots.state === 'ready' ? slots.slots : []
+  const anyFits = readySlots.some((s) => s.free_tables >= need)
+
+  // Si la hora elegida deja de caber (otro grupo o se llenó), se quita.
+  useEffect(() => {
+    if (time && slots.state === 'ready' && !slots.slots.some((s) => s.time === time && s.free_tables >= need)) {
+      setTime('')
+    }
+  }, [slots, time, need])
+
+  function scrollTo(ref: React.RefObject<HTMLDivElement | null>) {
+    requestAnimationFrame(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   const canSubmit =
-    !!date &&
-    !!time &&
-    partySize >= 1 &&
-    name.trim().length >= 2 &&
-    phone.trim().length >= 6 &&
-    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) &&
-    availability.state === 'ready' &&
-    !overCapacity &&
-    !isPending
+    !!partySize && !!date && !!time && name.trim().length >= 2 && phone.trim().length >= 6 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && !isPending
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || !partySize) return
+    setError(null)
     startTransition(async () => {
-      const result = await createReservationAction({
-        date,
-        time,
-        partySize,
-        name,
-        phone,
-        email,
-        notes,
-      })
+      const result = await createReservationAction({ date, time, partySize, name, phone, email, notes, tags, lang, website })
       if (result.ok) {
-        setDone({ remaining: result.remaining })
-        toast.success('Reserva confirmada', {
-          description: `${name}, te esperamos el ${formatLongDate(date)} a las ${time}.`,
-        })
+        setDone({ id: result.id })
+        window.scrollTo({ top: 0, behavior: 'smooth' })
       } else {
-        toast.error('No se pudo reservar', { description: result.message })
-        // Refresh capacity in case the turn filled up.
-        setAvailability({ state: 'idle' })
-        setTime((t) => t)
+        setError(result.error)
+        if (result.error === 'full' || result.error === 'closed' || result.error === 'past') {
+          setTime('')
+          setRefresh((n) => n + 1)
+          scrollTo(timeRef)
+        }
       }
     })
   }
 
-  if (done) {
+  function downloadIcs() {
+    if (!partySize) return
+    const ics = buildIcs({
+      date,
+      time,
+      partySize,
+      title: `${t.done.calendarTitle} (${t.party.people(partySize)})`,
+      location: `${RESTAURANT.fullName}, ${RESTAURANT.address}`,
+      uid: done?.id || `${date}-${time}`,
+    })
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'el-pirata-reserva.ics'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  if (done && partySize) {
     return (
-      <div className="flex flex-col items-center gap-6 py-6 text-center">
-        <div className="flex size-16 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <CheckIcon />
+      <div className="flex flex-col gap-6 py-2" role="status">
+        <div className="space-y-3">
+          <h3 className="font-serif text-3xl text-card-foreground">{t.done.title}</h3>
+          <p className="text-pretty text-lg">{t.done.text(name.trim(), t.party.people(partySize), formatLongDate(date, lang), time)}</p>
+          <p className="text-sm text-muted-foreground">{t.done.noEmail}</p>
         </div>
-        <div className="space-y-2">
-          <h3 className="font-serif text-2xl text-card-foreground">Reserva confirmada</h3>
-          <p className="text-pretty text-sm text-muted-foreground">
-            Gracias, {name}. Hemos guardado tu mesa para {partySize}{' '}
-            {partySize === 1 ? 'persona' : 'personas'} el {formatLongDate(date)} a las {time}.
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Recibirás la confirmación en {email}.
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+          <Button type="button" onClick={downloadIcs}>
+            {t.done.calendar}
+          </Button>
+          <a className={buttonVariants({ variant: 'outline' })} href={RESTAURANT.maps} target="_blank" rel="noopener noreferrer">
+            {t.done.directions}
+          </a>
         </div>
+        <a className="text-sm font-medium underline underline-offset-4 hover:text-primary" href={RESTAURANT.whatsapp} target="_blank" rel="noopener noreferrer">
+          {t.done.change}
+        </a>
         <Button
-          variant="outline"
+          variant="ghost"
+          className="self-start"
           onClick={() => {
             setDone(null)
-            setName('')
-            setPhone('')
-            setEmail('')
-            setNotes('')
             setTime('')
-            setPartySize(2)
+            setDate('')
+            setPartySize(null)
+            setNotes('')
+            setTags([])
           }}
         >
-          Hacer otra reserva
+          {t.done.another}
         </Button>
       </div>
     )
   }
 
+  const lunch = readySlots.filter((s) => s.time < '17:00')
+  const dinner = readySlots.filter((s) => s.time >= '17:00')
+
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      {/* Date */}
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="date">Fecha</Label>
-        <Input
-          id="date"
-          type="date"
-          min={today}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          required
-        />
-      </div>
-
-      {/* Time slots */}
-      <div className="flex flex-col gap-3">
-        <Label>Turno</Label>
-        <SlotGroup title="Horas disponibles" slots={slots} value={time} onSelect={setTime} />
-      </div>
-
-      {/* Party size */}
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="party">Comensales</Label>
-        <div className="flex items-center gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Quitar un comensal"
-            onClick={() => setPartySize((p) => Math.max(1, p - 1))}
-            disabled={partySize <= 1}
-          >
-            −
-          </Button>
-          <div className="min-w-16 rounded-md border border-input bg-background px-4 py-2 text-center font-serif text-lg tabular-nums">
-            {partySize}
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            aria-label="Añadir un comensal"
-            onClick={() => setPartySize((p) => Math.min(MAX_PARTY_SIZE, p + 1))}
-            disabled={partySize >= MAX_PARTY_SIZE}
-          >
-            +
-          </Button>
-          <span className="text-xs text-muted-foreground">Máx. {MAX_PARTY_SIZE} por reserva</span>
+    <form onSubmit={handleSubmit} className="flex flex-col gap-8" noValidate>
+      {/* 1. Personas */}
+      <fieldset className="flex flex-col gap-3">
+        <legend className="mb-3 font-serif text-xl">
+          <span className="text-primary">1.</span> {t.steps.party}
+        </legend>
+        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+          {Array.from({ length: MAX_ONLINE_PARTY }, (_, i) => i + 1).map((n) => (
+            <Choice
+              key={n}
+              selected={partySize === n}
+              onClick={() => {
+                setPartySize(n)
+                if (!date) scrollTo(dateRef)
+              }}
+              label={t.party.people(n)}
+            >
+              <span className="text-lg tabular-nums">{n}</span>
+            </Choice>
+          ))}
         </div>
-      </div>
+        <p className="text-sm text-muted-foreground">
+          {t.party.bigGroup}{' '}
+          <a className="font-medium text-foreground underline underline-offset-4 hover:text-primary" href={RESTAURANT.whatsapp} target="_blank" rel="noopener noreferrer">
+            {t.party.bigGroupLink}
+          </a>
+        </p>
+      </fieldset>
 
-      {/* Availability status */}
-      <AvailabilityBadge availability={availability} partySize={partySize} time={time} />
+      {/* 2. Día */}
+      {partySize && (
+        <div ref={dateRef} className="scroll-mt-6">
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-3 font-serif text-xl">
+              <span className="text-primary">2.</span> {t.steps.date}
+            </legend>
+            {daysError ? (
+              <p className="text-sm text-destructive">{t.time.error}</p>
+            ) : !openDays ? (
+              <p className="text-sm text-muted-foreground">{t.date.loading}</p>
+            ) : (
+              <div className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-2">
+                {days.map((d) => {
+                  const open = openDays.has(d)
+                  const f = formatShortDay(d, lang)
+                  return (
+                    <Choice
+                      key={d}
+                      disabled={!open}
+                      selected={date === d}
+                      onClick={() => {
+                        setDate(d)
+                        setTime('')
+                        scrollTo(timeRef)
+                      }}
+                      label={`${formatLongDate(d, lang)}${open ? '' : `, ${t.date.closed}`}`}
+                      className="min-w-[4.5rem] snap-start flex-col py-2"
+                    >
+                      <span className="text-xs capitalize">{f.weekday}</span>
+                      <span className="text-xl tabular-nums leading-tight">{f.day}</span>
+                      <span className="text-xs">{open ? f.month : t.date.closed}</span>
+                    </Choice>
+                  )
+                })}
+              </div>
+            )}
+            <div className="flex items-center gap-3">
+              <Label htmlFor="other-date" className="text-sm font-normal text-muted-foreground">
+                {t.date.pickOther}
+              </Label>
+              <Input
+                id="other-date"
+                type="date"
+                className="w-auto"
+                min={today}
+                max={addDaysISO(today, 120)}
+                value={date && !days.includes(date) ? date : ''}
+                onChange={(e) => {
+                  if (!e.target.value) return
+                  setDate(e.target.value)
+                  setTime('')
+                  scrollTo(timeRef)
+                }}
+              />
+            </div>
+          </fieldset>
+        </div>
+      )}
 
-      {/* Contact fields */}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="name">Nombre completo</Label>
-          <Input
-            id="name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Ej. Laura Martín"
-            autoComplete="name"
-            required
-          />
+      {/* 3. Hora */}
+      {partySize && date && (
+        <div ref={timeRef} className="scroll-mt-6">
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-3 font-serif text-xl">
+              <span className="text-primary">3.</span> {t.steps.time}{' '}
+              <span className="text-base text-muted-foreground">{formatLongDate(date, lang)}</span>
+            </legend>
+            {slots.state === 'loading' || slots.state === 'idle' ? (
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {t.time.loading}
+              </p>
+            ) : slots.state === 'error' ? (
+              <p className="text-sm text-destructive">{t.time.error}</p>
+            ) : !slots.open ? (
+              <p className="text-sm">{t.errors.closed}</p>
+            ) : !anyFits ? (
+              <p className="text-sm">
+                {t.time.noneLeft}{' '}
+                <a className="font-medium underline underline-offset-4" href={RESTAURANT.phoneHref}>
+                  {RESTAURANT.phoneDisplay}
+                </a>
+              </p>
+            ) : (
+              <>
+                {[
+                  { title: t.time.lunch, list: lunch },
+                  { title: t.time.dinner, list: dinner },
+                ]
+                  .filter((g) => g.list.length > 0)
+                  .map((g) => (
+                    <div key={g.title} className="flex flex-col gap-2">
+                      <span className="text-sm font-medium text-muted-foreground">{g.title}</span>
+                      <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                        {g.list.map((s) => {
+                          const fits = s.free_tables >= need
+                          const status = !fits ? t.time.full : s.free_tables - need < FEW_TABLES ? t.time.few : t.time.available
+                          return (
+                            <Choice
+                              key={s.time}
+                              disabled={!fits}
+                              selected={time === s.time}
+                              onClick={() => {
+                                setTime(s.time)
+                                scrollTo(detailsRef)
+                              }}
+                              label={`${s.time}, ${status}`}
+                              className="flex-col py-2"
+                            >
+                              <span className="text-base tabular-nums">{s.time}</span>
+                              <span className={cn('text-xs', fits && s.free_tables - need < FEW_TABLES && time !== s.time && 'font-semibold text-amber-800')}>
+                                {status}
+                              </span>
+                            </Choice>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                <p className="text-sm text-muted-foreground">{t.time.breakfastNote}</p>
+              </>
+            )}
+          </fieldset>
         </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="phone">Teléfono</Label>
-          <Input
-            id="phone"
-            type="tel"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder="600 123 456"
-            autoComplete="tel"
-            required
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="tu@email.com"
-            autoComplete="email"
-            required
-          />
-        </div>
-        <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="notes">
-            Notas <span className="text-muted-foreground">(opcional)</span>
-          </Label>
-          <Textarea
-            id="notes"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Alergias, trona, celebración especial…"
-            rows={3}
-          />
-        </div>
-      </div>
+      )}
 
-      <Button type="submit" size="lg" disabled={!canSubmit} className="w-full">
-        {isPending ? 'Confirmando…' : 'Confirmar reserva'}
-      </Button>
+      {/* 4. Datos */}
+      {partySize && date && time && (
+        <div ref={detailsRef} className="scroll-mt-6">
+          <fieldset className="flex flex-col gap-4">
+            <legend className="mb-3 font-serif text-xl">
+              <span className="text-primary">4.</span> {t.steps.details}
+            </legend>
+            <p className="rounded-md border border-primary/25 bg-primary/5 px-4 py-3 font-medium">
+              {t.details.summary(t.party.people(partySize), formatLongDate(date, lang), time)}
+            </p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="name" label={t.details.name} className="sm:col-span-2">
+                <Input id="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={120} />
+              </Field>
+              <Field id="phone" label={t.details.phone} hint={t.details.phoneHint}>
+                <Input id="phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" required aria-describedby="phone-hint" />
+              </Field>
+              <Field id="email" label={t.details.email} hint={t.details.emailHint}>
+                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required aria-describedby="email-hint" />
+              </Field>
+            </div>
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium">{t.details.preferences}</span>
+              <div className="flex flex-wrap gap-2">
+                {TAGS.map((tag) => {
+                  const on = tags.includes(tag)
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setTags((prev) => (on ? prev.filter((x) => x !== tag) : [...prev, tag]))}
+                      className={cn(
+                        'rounded-md border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                        on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:border-primary/60',
+                      )}
+                    >
+                      {t.details.tags[tag]}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <Field id="notes" label={`${t.details.notes} ${t.details.optional}`}>
+              <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t.details.notesPlaceholder} rows={3} maxLength={1000} />
+            </Field>
+            {/* Campo trampa para bots: oculto a personas y lectores de pantalla. */}
+            <div aria-hidden="true" className="absolute -left-[9999px] h-px w-px overflow-hidden">
+              <label htmlFor="website">Website</label>
+              <input id="website" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+            </div>
+            {error && (
+              <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {t.errors[error]}
+              </p>
+            )}
+            <Button type="submit" size="lg" disabled={!canSubmit} className="w-full">
+              {isPending ? t.details.submitting : t.details.submit}
+            </Button>
+            <p className="text-xs text-muted-foreground">{t.details.privacy}</p>
+          </fieldset>
+        </div>
+      )}
     </form>
   )
 }
 
-function SlotGroup({
-  title,
-  slots,
-  value,
-  onSelect,
-}: {
-  title: string
-  slots: { value: string; label: string }[]
-  value: string
-  onSelect: (v: string) => void
-}) {
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        {title}
-      </span>
-      <div className="flex flex-wrap gap-2">
-        {slots.map((slot) => (
-          <button
-            key={slot.value}
-            type="button"
-            onClick={() => onSelect(slot.value)}
-            aria-pressed={value === slot.value}
-            className={cn(
-              'rounded-md border px-3 py-1.5 text-sm font-medium tabular-nums transition-colors',
-              value === slot.value
-                ? 'border-primary bg-primary text-primary-foreground'
-                : 'border-input bg-background text-foreground hover:border-primary/50 hover:bg-secondary',
-            )}
-          >
-            {slot.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
+/** Si faltan las claves de Supabase, se muestra el aviso de error en vez de romper la página. */
+function safeClient() {
+  try {
+    return createClient()
+  } catch {
+    return null
+  }
 }
 
-function AvailabilityBadge({
-  availability,
-  partySize,
-  time,
+function Choice({
+  selected,
+  disabled,
+  onClick,
+  label,
+  className,
+  children,
 }: {
-  availability: Availability
-  partySize: number
-  time: string
+  selected: boolean
+  disabled?: boolean
+  onClick: () => void
+  label: string
+  className?: string
+  children: React.ReactNode
 }) {
-  if (!time || availability.state === 'idle') {
-    return (
-      <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
-        Elige un turno para ver las plazas disponibles.
-      </p>
-    )
-  }
-  if (availability.state === 'loading') {
-    return (
-      <p className="rounded-md bg-muted px-4 py-3 text-sm text-muted-foreground">
-        Comprobando disponibilidad…
-      </p>
-    )
-  }
-  if (availability.state === 'error') {
-    return (
-      <p className="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
-        No pudimos comprobar el aforo. Asegúrate de haber instalado el esquema SQL.
-      </p>
-    )
-  }
-
-  const { remaining } = availability
-  const full = remaining <= 0
-  const over = partySize > remaining
-  const pct = Math.round(((MAX_CAPACITY - remaining) / MAX_CAPACITY) * 100)
-
   return (
-    <div
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={selected}
+      aria-label={label}
       className={cn(
-        'flex flex-col gap-2 rounded-md border px-4 py-3 text-sm',
-        full || over
-          ? 'border-destructive/30 bg-destructive/10 text-destructive'
-          : 'border-primary/25 bg-primary/5 text-foreground',
+        'flex min-h-11 items-center justify-center rounded-md border px-3 font-medium transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+        'disabled:cursor-not-allowed disabled:border-dashed disabled:opacity-50',
+        selected ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background text-foreground hover:border-primary/60 hover:bg-secondary',
+        className,
       )}
     >
-      <div className="flex items-center justify-between font-medium">
-        <span>
-          {full
-            ? 'Turno completo'
-            : `${remaining} de ${MAX_CAPACITY} plazas disponibles`}
-        </span>
-        {!full && !over && <span className="text-primary">Disponible</span>}
-        {over && !full && <span>Supera el aforo</span>}
-      </div>
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-border">
-        <div
-          className={cn('h-full rounded-full', full || over ? 'bg-destructive' : 'bg-primary')}
-          style={{ width: `${Math.min(100, pct)}%` }}
-        />
-      </div>
-      {over && !full && (
-        <span className="text-xs">
-          Reduce a {remaining} {remaining === 1 ? 'comensal' : 'comensales'} o elige otro turno.
-        </span>
-      )}
-    </div>
+      {children}
+    </button>
   )
 }
 
-function CheckIcon() {
+function Field({ id, label, hint, className, children }: { id: string; label: string; hint?: string; className?: string; children: React.ReactNode }) {
   return (
-    <svg
-      width="28"
-      height="28"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
+    <div className={cn('flex flex-col gap-2', className)}>
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+      {hint && (
+        <span id={`${id}-hint`} className="text-xs text-muted-foreground">
+          {hint}
+        </span>
+      )}
+    </div>
   )
 }

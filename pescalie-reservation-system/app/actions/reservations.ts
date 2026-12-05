@@ -1,7 +1,8 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { ALL_SLOTS, MAX_PARTY_SIZE } from '@/lib/reservations'
+import { ALL_SLOTS, MAX_ONLINE_PARTY, TAGS, todayISO, type Tag } from '@/lib/reservations'
+import { LANGS, type Lang } from '@/lib/i18n'
 
 export type CreateReservationInput = {
   date: string
@@ -11,49 +12,52 @@ export type CreateReservationInput = {
   phone: string
   email: string
   notes?: string
+  tags?: string[]
+  lang?: string
+  /** Campo trampa: las personas no lo ven; si llega relleno, es un bot. */
+  website?: string
 }
 
-export type CreateReservationResult =
-  | { ok: true; remaining: number }
-  | { ok: false; message: string }
+export type ReservationError =
+  | 'name'
+  | 'phone'
+  | 'email'
+  | 'party'
+  | 'date'
+  | 'slot'
+  | 'past'
+  | 'closed'
+  | 'full'
+  | 'generic'
+
+export type CreateReservationResult = { ok: true; id: string } | { ok: false; error: ReservationError }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// Admite números españoles e internacionales: +49 170 1234567, (0034) 600-123-456…
+const PHONE_RE = /^\+?[0-9][0-9\s().-]{5,22}$/
 
-export async function createReservationAction(
-  input: CreateReservationInput,
-): Promise<CreateReservationResult> {
-  // --- Server-side validation (never trust the client) ---
-  const name = input.name?.trim() ?? ''
+export async function createReservationAction(input: CreateReservationInput): Promise<CreateReservationResult> {
+  // Un bot rellena el campo oculto: fingimos éxito y no guardamos nada.
+  if (input.website) return { ok: true, id: 'ok' }
+
+  const name = input.name?.trim().slice(0, 120) ?? ''
   const phone = input.phone?.trim() ?? ''
-  const email = input.email?.trim() ?? ''
-  const notes = input.notes?.trim() ?? ''
+  const email = input.email?.trim().slice(0, 200) ?? ''
+  const notes = input.notes?.trim().slice(0, 1000) ?? ''
   const partySize = Number(input.partySize)
+  const tags = (input.tags ?? []).filter((t): t is Tag => (TAGS as readonly string[]).includes(t))
+  const lang: Lang = (LANGS as readonly string[]).includes(input.lang ?? '') ? (input.lang as Lang) : 'es'
 
-  if (!name || name.length < 2) {
-    return { ok: false, message: 'Introduce un nombre válido.' }
-  }
-  if (!/^[0-9+()\s-]{6,20}$/.test(phone)) {
-    return { ok: false, message: 'Introduce un teléfono válido.' }
-  }
-  if (!EMAIL_RE.test(email)) {
-    return { ok: false, message: 'Introduce un email válido.' }
-  }
-  if (!Number.isInteger(partySize) || partySize < 1 || partySize > MAX_PARTY_SIZE) {
-    return { ok: false, message: `El número de comensales debe estar entre 1 y ${MAX_PARTY_SIZE}.` }
-  }
-  if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
-    return { ok: false, message: 'Selecciona una fecha válida.' }
-  }
-  if (!ALL_SLOTS.some((s) => s.value === input.time)) {
-    return { ok: false, message: 'Selecciona un turno válido.' }
-  }
-  if (input.date < new Date().toISOString().slice(0, 10)) {
-    return { ok: false, message: 'No puedes reservar en una fecha pasada.' }
-  }
+  if (name.length < 2) return { ok: false, error: 'name' }
+  if (!PHONE_RE.test(phone) || phone.replace(/\D/g, '').length < 6) return { ok: false, error: 'phone' }
+  if (!EMAIL_RE.test(email)) return { ok: false, error: 'email' }
+  if (!Number.isInteger(partySize) || partySize < 1 || partySize > MAX_ONLINE_PARTY) return { ok: false, error: 'party' }
+  if (!input.date || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: 'date' }
+  if (!ALL_SLOTS.includes(input.time)) return { ok: false, error: 'slot' }
+  if (input.date < todayISO()) return { ok: false, error: 'past' }
 
   const supabase = await createClient()
-
-  const { data, error } = await supabase.rpc('create_reservation', {
+  const { data, error } = await supabase.rpc('create_booking', {
     p_date: input.date,
     p_time: input.time,
     p_party_size: partySize,
@@ -61,36 +65,26 @@ export async function createReservationAction(
     p_phone: phone,
     p_email: email,
     p_notes: notes,
+    p_tags: tags,
+    p_lang: lang,
   })
 
   if (error) {
-    console.error('[v0] create_reservation error:', error.message)
-    return {
-      ok: false,
-      message:
-        'No se pudo completar la reserva. Comprueba que el esquema esté instalado e inténtalo de nuevo.',
-    }
+    console.error('[reservas] create_booking:', error.message)
+    return { ok: false, error: 'generic' }
   }
 
-  const result = data as {
-    ok: boolean
-    remaining?: number
-    error?: string
-  }
-
+  const result = data as { ok: boolean; id?: string; error?: string }
   if (!result?.ok) {
-    if (result?.error === 'no_capacity') {
-      const remaining = result.remaining ?? 0
-      return {
-        ok: false,
-        message:
-          remaining > 0
-            ? `Solo quedan ${remaining} plazas en ese turno. Reduce los comensales o elige otro horario.`
-            : 'Ese turno está completo. Por favor elige otro horario.',
-      }
+    const map: Record<string, ReservationError> = {
+      no_capacity: 'full',
+      closed: 'closed',
+      past: 'past',
+      slot_invalid: 'slot',
+      party_size_invalid: 'party',
+      missing_fields: 'generic',
     }
-    return { ok: false, message: 'No se pudo completar la reserva. Revisa los datos.' }
+    return { ok: false, error: map[result?.error ?? ''] ?? 'generic' }
   }
-
-  return { ok: true, remaining: result.remaining ?? 0 }
+  return { ok: true, id: result.id ?? '' }
 }

@@ -1,0 +1,306 @@
+// Textos públicos de la web de reservas en español, inglés y alemán.
+// El panel de administración se queda en español.
+
+export const LANGS = ['es', 'en', 'de'] as const
+export type Lang = (typeof LANGS)[number]
+
+export const RESTAURANT = {
+  name: 'El Pirata',
+  fullName: 'Restaurante Cofradía de Pescadores El Pirata',
+  address: 'Av. de la Playa, s/n, 35107 Castillo del Romeral, Las Palmas',
+  phoneDisplay: '928 91 53 98',
+  phoneHref: 'tel:+34928915398',
+  whatsapp: 'https://wa.me/34649940831',
+  maps: 'https://www.google.com/maps/search/?api=1&query=Restaurante+Cofradia+de+Pescadores+El+Pirata+Castillo+del+Romeral',
+  web: 'https://restaurante-el-pirata.vercel.app',
+}
+
+export const homePath = (lang: Lang) => (lang === 'es' ? '/' : `/${lang}`)
+
+export type Dict = {
+  metaTitle: string
+  metaDescription: string
+  heroTitle: string
+  heroLead: string
+  hoursNote: string
+  formTitle: string
+  steps: { party: string; date: string; time: string; details: string }
+  party: { people: (n: number) => string; bigGroup: string; bigGroupLink: string }
+  date: { closed: string; pickOther: string; loading: string; noneOpen: string }
+  time: {
+    loading: string
+    error: string
+    available: string
+    few: string
+    full: string
+    noneLeft: string
+    lunch: string
+    dinner: string
+    breakfastNote: string
+  }
+  details: {
+    name: string
+    phone: string
+    phoneHint: string
+    email: string
+    emailHint: string
+    notes: string
+    optional: string
+    notesPlaceholder: string
+    preferences: string
+    tags: Record<'terrace' | 'highchair' | 'allergies' | 'celebration' | 'salt_fish', string>
+    submit: string
+    submitting: string
+    summary: (people: string, date: string, time: string) => string
+    change: string
+    privacy: string
+  }
+  errors: Record<
+    'name' | 'phone' | 'email' | 'party' | 'date' | 'slot' | 'past' | 'closed' | 'full' | 'generic',
+    string
+  >
+  done: {
+    title: string
+    text: (name: string, people: string, date: string, time: string) => string
+    noEmail: string
+    calendar: string
+    directions: string
+    change: string
+    another: string
+    calendarTitle: string
+  }
+  footer: { phone: string; staff: string; poweredBy: string; back: string }
+  languages: string
+}
+
+export const DICTS: Record<Lang, Dict> = {
+  es: {
+    metaTitle: 'Reservar mesa · El Pirata, Castillo del Romeral',
+    metaDescription:
+      'Reserva tu mesa en el Restaurante Cofradía de Pescadores El Pirata, en Castillo del Romeral. Elige personas, día y hora; confirmación al momento.',
+    heroTitle: 'Reserva tu mesa',
+    heroLead: 'Restaurante Cofradía de Pescadores El Pirata, frente al mar en Castillo del Romeral.',
+    hoursNote: 'Reservas de miércoles a domingo, de 12:00 a 22:00. Los desayunos no se reservan: ven directamente.',
+    formTitle: 'Tu reserva',
+    steps: { party: '¿Cuántos sois?', date: '¿Qué día?', time: '¿A qué hora?', details: 'Tus datos' },
+    party: {
+      people: (n) => (n === 1 ? '1 persona' : `${n} personas`),
+      bigGroup: '¿Sois más de 8? Para grupos grandes, escríbenos y te preparamos la mesa.',
+      bigGroupLink: 'Escribir por WhatsApp',
+    },
+    date: {
+      closed: 'Cerrado',
+      pickOther: 'Otra fecha',
+      loading: 'Cargando días…',
+      noneOpen: 'No hay días abiertos en estas fechas.',
+    },
+    time: {
+      loading: 'Buscando mesas libres…',
+      error: 'No pudimos comprobar las mesas. Inténtalo de nuevo o llámanos.',
+      available: 'Disponible',
+      few: 'Últimas mesas',
+      full: 'Completo',
+      noneLeft: 'Ese día no quedan mesas para tu grupo. Prueba otro día o llámanos.',
+      lunch: 'Mediodía',
+      dinner: 'Noche',
+      breakfastNote: 'La mesa es tuya durante 2 horas.',
+    },
+    details: {
+      name: 'Nombre',
+      phone: 'Teléfono',
+      phoneHint: 'Con prefijo si no es español, por ejemplo +49…',
+      email: 'Email',
+      emailHint: 'Solo para avisarte si hay algún cambio.',
+      notes: 'Algo que debamos saber',
+      optional: '(opcional)',
+      notesPlaceholder: 'Alergias, una celebración, si venís con carrito…',
+      preferences: 'Preferencias',
+      tags: {
+        terrace: 'Terraza si es posible',
+        highchair: 'Trona',
+        allergies: 'Alergias o intolerancias',
+        celebration: 'Celebración',
+        salt_fish: 'Pescado a la sal (por encargo)',
+      },
+      submit: 'Confirmar reserva',
+      submitting: 'Confirmando…',
+      summary: (people, date, time) => `${people}, ${date}, a las ${time}`,
+      change: 'Cambiar',
+      privacy: 'Usamos tus datos solo para gestionar esta reserva.',
+    },
+    errors: {
+      name: 'Escribe tu nombre.',
+      phone: 'Escribe un teléfono válido.',
+      email: 'Escribe un email válido.',
+      party: 'Por internet se reservan mesas de 1 a 8 personas.',
+      date: 'Elige un día válido.',
+      slot: 'Elige una hora válida.',
+      past: 'Esa hora ya ha pasado.',
+      closed: 'Ese día el restaurante está cerrado.',
+      full: 'Esa hora acaba de llenarse. Elige otra, por favor.',
+      generic: 'No se pudo completar la reserva. Inténtalo de nuevo o llámanos.',
+    },
+    done: {
+      title: 'Reserva confirmada',
+      text: (name, people, date, time) => `Gracias, ${name}. Te esperamos el ${date} a las ${time}, mesa para ${people}.`,
+      noEmail: 'Guarda esta pantalla o añade la reserva a tu calendario.',
+      calendar: 'Añadir al calendario',
+      directions: 'Cómo llegar',
+      change: '¿Cambios o cancelación? Escríbenos por WhatsApp',
+      another: 'Hacer otra reserva',
+      calendarTitle: 'Mesa en El Pirata',
+    },
+    footer: { phone: 'Teléfono', staff: 'Acceso del equipo', poweredBy: 'Reservas con Pescalie', back: 'Volver a la web del restaurante' },
+    languages: 'Idioma',
+  },
+
+  en: {
+    metaTitle: 'Book a table · El Pirata, Castillo del Romeral',
+    metaDescription:
+      'Book a table at El Pirata, the Fishermen’s Guild Restaurant in Castillo del Romeral, Gran Canaria. Choose party size, day and time; instant confirmation.',
+    heroTitle: 'Book a table',
+    heroLead: 'El Pirata, the Fishermen’s Guild Restaurant, by the sea in Castillo del Romeral.',
+    hoursNote: 'Bookings Wednesday to Sunday, 12:00 to 22:00. Breakfast is walk-in only.',
+    formTitle: 'Your booking',
+    steps: { party: 'How many of you?', date: 'Which day?', time: 'What time?', details: 'Your details' },
+    party: {
+      people: (n) => (n === 1 ? '1 person' : `${n} people`),
+      bigGroup: 'More than 8? For larger groups, message us and we will set up your table.',
+      bigGroupLink: 'Message us on WhatsApp',
+    },
+    date: { closed: 'Closed', pickOther: 'Another date', loading: 'Loading days…', noneOpen: 'No open days in this range.' },
+    time: {
+      loading: 'Looking for free tables…',
+      error: 'We could not check the tables. Please try again or call us.',
+      available: 'Available',
+      few: 'Last tables',
+      full: 'Full',
+      noneLeft: 'No tables left for your group that day. Try another day or call us.',
+      lunch: 'Lunch',
+      dinner: 'Evening',
+      breakfastNote: 'The table is yours for 2 hours.',
+    },
+    details: {
+      name: 'Name',
+      phone: 'Phone',
+      phoneHint: 'With country code, for example +44…',
+      email: 'Email',
+      emailHint: 'Only to let you know if anything changes.',
+      notes: 'Anything we should know',
+      optional: '(optional)',
+      notesPlaceholder: 'Allergies, a celebration, a pushchair…',
+      preferences: 'Preferences',
+      tags: {
+        terrace: 'Terrace if possible',
+        highchair: 'High chair',
+        allergies: 'Allergies or intolerances',
+        celebration: 'Celebration',
+        salt_fish: 'Fish baked in salt (to order)',
+      },
+      submit: 'Confirm booking',
+      submitting: 'Confirming…',
+      summary: (people, date, time) => `${people}, ${date}, at ${time}`,
+      change: 'Change',
+      privacy: 'We only use your details to manage this booking.',
+    },
+    errors: {
+      name: 'Please enter your name.',
+      phone: 'Please enter a valid phone number.',
+      email: 'Please enter a valid email.',
+      party: 'Online bookings are for 1 to 8 people.',
+      date: 'Please choose a valid day.',
+      slot: 'Please choose a valid time.',
+      past: 'That time has already passed.',
+      closed: 'The restaurant is closed that day.',
+      full: 'That time has just filled up. Please choose another.',
+      generic: 'The booking could not be completed. Please try again or call us.',
+    },
+    done: {
+      title: 'Booking confirmed',
+      text: (name, people, date, time) => `Thank you, ${name}. See you on ${date} at ${time}, table for ${people}.`,
+      noEmail: 'Keep this screen or add the booking to your calendar.',
+      calendar: 'Add to calendar',
+      directions: 'Directions',
+      change: 'Changes or cancellation? Message us on WhatsApp',
+      another: 'Make another booking',
+      calendarTitle: 'Table at El Pirata',
+    },
+    footer: { phone: 'Phone', staff: 'Staff access', poweredBy: 'Bookings by Pescalie', back: 'Back to the restaurant website' },
+    languages: 'Language',
+  },
+
+  de: {
+    metaTitle: 'Tisch reservieren · El Pirata, Castillo del Romeral',
+    metaDescription:
+      'Reservieren Sie einen Tisch im El Pirata, dem Restaurant der Fischerzunft in Castillo del Romeral, Gran Canaria. Personen, Tag und Uhrzeit wählen; sofortige Bestätigung.',
+    heroTitle: 'Tisch reservieren',
+    heroLead: 'El Pirata, das Restaurant der Fischerzunft, direkt am Meer in Castillo del Romeral.',
+    hoursNote: 'Reservierungen Mittwoch bis Sonntag, 12:00 bis 22:00 Uhr. Frühstück ohne Reservierung.',
+    formTitle: 'Ihre Reservierung',
+    steps: { party: 'Wie viele Personen?', date: 'Welcher Tag?', time: 'Welche Uhrzeit?', details: 'Ihre Daten' },
+    party: {
+      people: (n) => (n === 1 ? '1 Person' : `${n} Personen`),
+      bigGroup: 'Mehr als 8 Personen? Für größere Gruppen schreiben Sie uns, wir bereiten Ihren Tisch vor.',
+      bigGroupLink: 'Auf WhatsApp schreiben',
+    },
+    date: { closed: 'Geschlossen', pickOther: 'Anderes Datum', loading: 'Tage werden geladen…', noneOpen: 'In diesem Zeitraum keine geöffneten Tage.' },
+    time: {
+      loading: 'Freie Tische werden gesucht…',
+      error: 'Wir konnten die Tische nicht prüfen. Bitte erneut versuchen oder anrufen.',
+      available: 'Frei',
+      few: 'Letzte Tische',
+      full: 'Ausgebucht',
+      noneLeft: 'An diesem Tag gibt es keinen Tisch mehr für Ihre Gruppe. Anderer Tag oder rufen Sie uns an.',
+      lunch: 'Mittags',
+      dinner: 'Abends',
+      breakfastNote: 'Der Tisch gehört 2 Stunden lang Ihnen.',
+    },
+    details: {
+      name: 'Name',
+      phone: 'Telefon',
+      phoneHint: 'Mit Ländervorwahl, zum Beispiel +49…',
+      email: 'E-Mail',
+      emailHint: 'Nur, um Sie bei Änderungen zu benachrichtigen.',
+      notes: 'Was wir wissen sollten',
+      optional: '(optional)',
+      notesPlaceholder: 'Allergien, ein Anlass, ein Kinderwagen…',
+      preferences: 'Wünsche',
+      tags: {
+        terrace: 'Terrasse, wenn möglich',
+        highchair: 'Kinderstuhl',
+        allergies: 'Allergien oder Unverträglichkeiten',
+        celebration: 'Feier',
+        salt_fish: 'Fisch in Salzkruste (auf Bestellung)',
+      },
+      submit: 'Reservierung bestätigen',
+      submitting: 'Wird bestätigt…',
+      summary: (people, date, time) => `${people}, ${date}, um ${time} Uhr`,
+      change: 'Ändern',
+      privacy: 'Wir verwenden Ihre Daten nur für diese Reservierung.',
+    },
+    errors: {
+      name: 'Bitte geben Sie Ihren Namen ein.',
+      phone: 'Bitte geben Sie eine gültige Telefonnummer ein.',
+      email: 'Bitte geben Sie eine gültige E-Mail-Adresse ein.',
+      party: 'Online-Reservierungen sind für 1 bis 8 Personen möglich.',
+      date: 'Bitte wählen Sie einen gültigen Tag.',
+      slot: 'Bitte wählen Sie eine gültige Uhrzeit.',
+      past: 'Diese Uhrzeit ist bereits vorbei.',
+      closed: 'An diesem Tag ist das Restaurant geschlossen.',
+      full: 'Diese Uhrzeit ist gerade ausgebucht. Bitte wählen Sie eine andere.',
+      generic: 'Die Reservierung konnte nicht abgeschlossen werden. Bitte erneut versuchen oder anrufen.',
+    },
+    done: {
+      title: 'Reservierung bestätigt',
+      text: (name, people, date, time) => `Danke, ${name}. Wir erwarten Sie am ${date} um ${time} Uhr, Tisch für ${people}.`,
+      noEmail: 'Behalten Sie diese Seite oder fügen Sie die Reservierung Ihrem Kalender hinzu.',
+      calendar: 'Zum Kalender hinzufügen',
+      directions: 'Anfahrt',
+      change: 'Änderungen oder Stornierung? Schreiben Sie uns auf WhatsApp',
+      another: 'Weitere Reservierung',
+      calendarTitle: 'Tisch im El Pirata',
+    },
+    footer: { phone: 'Telefon', staff: 'Zugang für das Team', poweredBy: 'Reservierungen mit Pescalie', back: 'Zur Website des Restaurants' },
+    languages: 'Sprache',
+  },
+}

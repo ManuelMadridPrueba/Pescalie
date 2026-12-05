@@ -20,18 +20,15 @@ const fraunces = Fraunces({
 })
 
 export const metadata: Metadata = {
-  title: 'Pescalie · Reservas',
+  metadataBase: new URL('https://reservas.pescalie.com'),
+  title: 'Reservar mesa · El Pirata, Castillo del Romeral',
   description:
-    'Reserva tu mesa en Pescalie, cocina marinera de temporada. Selecciona fecha, hora y comensales en segundos.',
-  generator: 'v0.app',
+    'Reserva tu mesa en el Restaurante Cofradía de Pescadores El Pirata, en Castillo del Romeral.',
 }
 
 export const viewport: Viewport = {
-  colorScheme: 'light dark',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7f5ee' },
-    { media: '(prefers-color-scheme: dark)', color: '#0e1c22' },
-  ],
+  colorScheme: 'light',
+  themeColor: '#1d2236',
 }
 
 export default function RootLayout({

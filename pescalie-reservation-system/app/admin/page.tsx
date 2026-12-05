@@ -1,9 +1,10 @@
 import { redirect } from 'next/navigation'
 import { signOutAction } from '@/app/actions/admin'
 import { AdminReservations } from '@/components/admin-reservations'
+import { AdminSpecialDays } from '@/components/admin-special-days'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/server'
-import { todayISO, type Reservation } from '@/lib/reservations'
+import { addDaysISO, todayISO, type Reservation, type SpecialDay } from '@/lib/reservations'
 
 export default async function AdminPage() {
   const supabase = await createClient()
@@ -17,22 +18,27 @@ export default async function AdminPage() {
     redirect('/admin/login')
   }
 
+  const today = todayISO()
+  // Desde hace 60 días en adelante: el panel no necesita el histórico completo.
   const { data, error } = await supabase
     .from('reservations')
     .select(
-      'id, reservation_date, reservation_time, party_size, name, phone, email, notes, status, created_at',
+      'id, reservation_date, reservation_time, party_size, tables_needed, name, phone, email, notes, tags, lang, status, created_at',
     )
+    .gte('reservation_date', addDaysISO(today, -60))
     .order('reservation_date', { ascending: false })
     .order('reservation_time', { ascending: true })
 
   const reservations = (data ?? []) as Reservation[]
+  const { data: specialData } = await supabase.from('special_days').select('day, is_open, note')
+  const specialDays = (specialData ?? []) as SpecialDay[]
 
   return (
     <main className="min-h-dvh bg-background">
       <header className="border-b border-border bg-card/50">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-5 py-4">
           <div className="flex flex-col">
-            <span className="font-serif text-xl text-card-foreground">Pescalie</span>
+            <span className="font-serif text-xl text-card-foreground">El Pirata</span>
             <span className="text-xs text-muted-foreground">Panel de reservas</span>
           </div>
           <div className="flex items-center gap-3">
@@ -50,11 +56,14 @@ export default async function AdminPage() {
         {error ? (
           <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
             No se pudieron cargar las reservas. Asegúrate de haber ejecutado el script
-            <code className="mx-1 rounded bg-background px-1 py-0.5">scripts/001_pescalie_schema.sql</code>
+            <code className="mx-1 rounded bg-background px-1 py-0.5">scripts/002_mesas_y_dias_especiales.sql</code>
             en Supabase.
           </div>
         ) : (
-          <AdminReservations reservations={reservations} initialDate={todayISO()} />
+          <div className="flex flex-col gap-8">
+            <AdminReservations reservations={reservations} initialDate={today} />
+            <AdminSpecialDays days={specialDays} today={today} />
+          </div>
         )}
       </div>
     </main>
