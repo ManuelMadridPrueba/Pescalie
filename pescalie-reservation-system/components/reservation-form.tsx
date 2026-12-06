@@ -121,12 +121,23 @@ export function ReservationForm({ lang }: { lang: Lang }) {
     requestAnimationFrame(() => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
 
-  const canSubmit =
-    !!partySize && !!date && !!time && name.trim().length >= 2 && phone.trim().length >= 6 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && !isPending
+  const [tried, setTried] = useState(false)
+  const invalid = {
+    name: name.trim().length < 2,
+    phone: phone.replace(/\D/g, '').length < 6,
+    email: !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()),
+  }
+  const showErr = (k: keyof typeof invalid) => tried && invalid[k]
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!canSubmit || !partySize) return
+    if (isPending || !partySize || !date || !time) return
+    const firstBad = (Object.keys(invalid) as (keyof typeof invalid)[]).find((k) => invalid[k])
+    if (firstBad) {
+      setTried(true)
+      document.getElementById(firstBad)?.focus()
+      return
+    }
     setError(null)
     startTransition(async () => {
       const result = await createReservationAction({ date, time, partySize, name, phone, email, notes, tags, lang, website })
@@ -169,6 +180,9 @@ export function ReservationForm({ lang }: { lang: Lang }) {
           <h3 className="font-serif text-3xl text-card-foreground">{t.done.title}</h3>
           <p className="text-pretty text-lg">{t.done.text(name.trim(), t.party.people(partySize), formatLongDate(date, lang), time)}</p>
           <p className="text-sm text-muted-foreground">{t.done.noEmail}</p>
+          <p className="text-sm">
+            {t.done.ref}: <span className="font-mono text-base font-semibold tracking-wide">{done.id.slice(0, 8).toUpperCase()}</span>
+          </p>
         </div>
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <Button type="button" onClick={downloadIcs}>
@@ -209,7 +223,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
         <legend className="mb-3 font-serif text-xl">
           <span className="text-primary">1.</span> {t.steps.party}
         </legend>
-        <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+        <div className="grid max-w-md grid-cols-4 gap-2">
           {Array.from({ length: MAX_ONLINE_PARTY }, (_, i) => i + 1).map((n) => (
             <Choice
               key={n}
@@ -276,7 +290,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
               <Input
                 id="other-date"
                 type="date"
-                className="w-auto"
+                className="h-11 w-auto"
                 min={today}
                 max={addDaysISO(today, 120)}
                 value={date && !days.includes(date) ? date : ''}
@@ -328,7 +342,8 @@ export function ReservationForm({ lang }: { lang: Lang }) {
                       <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                         {g.list.map((s) => {
                           const fits = s.free_tables >= need
-                          const status = !fits ? t.time.full : s.free_tables - need < FEW_TABLES ? t.time.few : t.time.available
+                          const few = fits && s.free_tables - need < FEW_TABLES
+                          const status = !fits ? t.time.full : few ? t.time.few : t.time.available
                           return (
                             <Choice
                               key={s.time}
@@ -342,9 +357,9 @@ export function ReservationForm({ lang }: { lang: Lang }) {
                               className="flex-col py-2"
                             >
                               <span className="text-base tabular-nums">{s.time}</span>
-                              <span className={cn('text-xs', fits && s.free_tables - need < FEW_TABLES && time !== s.time && 'font-semibold text-amber-800')}>
-                                {status}
-                              </span>
+                              {(few || !fits) && (
+                                <span className={cn('text-xs', few && time !== s.time && 'font-semibold text-amber-800')}>{status}</span>
+                              )}
                             </Choice>
                           )
                         })}
@@ -369,14 +384,14 @@ export function ReservationForm({ lang }: { lang: Lang }) {
               {t.details.summary(t.party.people(partySize), formatLongDate(date, lang), time)}
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="name" label={t.details.name} className="sm:col-span-2">
-                <Input id="name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={120} />
+              <Field id="name" label={t.details.name} error={showErr('name') ? t.errors.name : undefined} className="sm:col-span-2">
+                <Input id="name" className="h-11" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required maxLength={120} aria-invalid={showErr('name') || undefined} aria-describedby={showErr('name') ? 'name-error' : undefined} />
               </Field>
-              <Field id="phone" label={t.details.phone} hint={t.details.phoneHint}>
-                <Input id="phone" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" required aria-describedby="phone-hint" />
+              <Field id="phone" label={t.details.phone} hint={t.details.phoneHint} error={showErr('phone') ? t.errors.phone : undefined}>
+                <Input id="phone" className="h-11" type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" required aria-invalid={showErr('phone') || undefined} aria-describedby={showErr('phone') ? 'phone-error phone-hint' : 'phone-hint'} />
               </Field>
-              <Field id="email" label={t.details.email} hint={t.details.emailHint}>
-                <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required aria-describedby="email-hint" />
+              <Field id="email" label={t.details.email} hint={t.details.emailHint} error={showErr('email') ? t.errors.email : undefined}>
+                <Input id="email" className="h-11" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required aria-invalid={showErr('email') || undefined} aria-describedby={showErr('email') ? 'email-error email-hint' : 'email-hint'} />
               </Field>
             </div>
             <div className="flex flex-col gap-2">
@@ -391,7 +406,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
                       aria-pressed={on}
                       onClick={() => setTags((prev) => (on ? prev.filter((x) => x !== tag) : [...prev, tag]))}
                       className={cn(
-                        'rounded-md border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                        'min-h-11 rounded-md border px-3 py-1.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
                         on ? 'border-primary bg-primary text-primary-foreground' : 'border-input bg-background hover:border-primary/60',
                       )}
                     >
@@ -414,7 +429,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
                 {t.errors[error]}
               </p>
             )}
-            <Button type="submit" size="lg" disabled={!canSubmit} className="w-full">
+            <Button type="submit" size="lg" disabled={isPending} className="h-12 w-full">
               {isPending ? t.details.submitting : t.details.submit}
             </Button>
             <p className="text-xs text-muted-foreground">{t.details.privacy}</p>
@@ -469,11 +484,30 @@ function Choice({
   )
 }
 
-function Field({ id, label, hint, className, children }: { id: string; label: string; hint?: string; className?: string; children: React.ReactNode }) {
+function Field({
+  id,
+  label,
+  hint,
+  error,
+  className,
+  children,
+}: {
+  id: string
+  label: string
+  hint?: string
+  error?: string
+  className?: string
+  children: React.ReactNode
+}) {
   return (
     <div className={cn('flex flex-col gap-2', className)}>
       <Label htmlFor={id}>{label}</Label>
       {children}
+      {error && (
+        <span id={`${id}-error`} className="text-sm font-medium text-destructive">
+          {error}
+        </span>
+      )}
       {hint && (
         <span id={`${id}-hint`} className="text-xs text-muted-foreground">
           {hint}

@@ -11,8 +11,9 @@ export function BookingPage({ lang }: { lang: Lang }) {
   return (
     <div lang={lang} className="min-h-dvh bg-background">
       <header className="border-b border-border bg-foreground text-background">
-        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-3">
-          <a href={`${RESTAURANT.web}/${lang}`} className="flex items-center gap-3 font-serif text-xl" aria-label={t.footer.back}>
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-5 py-2">
+          <a href={`${RESTAURANT.web}/${lang}`} className="flex min-h-11 items-center gap-3 font-serif text-xl" aria-label={t.footer.back}>
+            <Image src="/logo-el-pirata.png" alt="" width={60} height={42} className="h-9 w-auto" />
             El Pirata
           </a>
           <nav aria-label={t.languages}>
@@ -25,7 +26,7 @@ export function BookingPage({ lang }: { lang: Lang }) {
                     lang={l}
                     title={LANG_NAMES[l]}
                     aria-current={l === lang ? 'true' : undefined}
-                    className="rounded-md border border-transparent px-2 py-1 hover:underline aria-[current=true]:border-background"
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-md border border-transparent px-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-background aria-[current=true]:border-background"
                   >
                     {l}
                   </Link>
@@ -54,7 +55,7 @@ export function BookingPage({ lang }: { lang: Lang }) {
           </div>
           {/* Eventos en la terraza superior: solicitud que el restaurante confirma después. */}
           <div className="mt-6">
-            <TerraceRequestForm />
+            <TerraceRequestForm lang={lang} />
           </div>
         </section>
       </main>

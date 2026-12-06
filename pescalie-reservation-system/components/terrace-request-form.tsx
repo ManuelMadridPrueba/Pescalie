@@ -10,8 +10,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
+import { DICTS, type Lang } from '@/lib/i18n'
 
-export function TerraceRequestForm() {
+export function TerraceRequestForm({ lang }: { lang: Lang }) {
+  const t = DICTS[lang].terrace
   const today = useMemo(() => todayISO(), [])
   const [open, setOpen] = useState(false)
 
@@ -59,11 +61,9 @@ export function TerraceRequestForm() {
       })
       if (result.ok) {
         setSent(true)
-        toast.success('Solicitud enviada', {
-          description: 'Nos pondremos en contacto contigo para confirmar la disponibilidad.',
-        })
+        toast.success(t.sentTitle, { description: t.sentText })
       } else {
-        toast.error('No se pudo enviar', { description: result.message })
+        toast.error(t.sendError, { description: lang === 'es' ? result.message : undefined })
       }
     })
   }
@@ -73,56 +73,47 @@ export function TerraceRequestForm() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex flex-col gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-left transition-colors hover:bg-amber-500/15"
+        aria-expanded={false}
+        className="flex w-full flex-col gap-1 rounded-md border border-dashed border-border px-4 py-3 text-left transition-colors hover:border-primary/60 hover:bg-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
-        <span className="text-sm font-semibold text-amber-600">
-          ¿Evento especial? Reserva la Terraza Superior
-        </span>
-        <span className="text-xs text-muted-foreground">
-          Zona exclusiva para cumpleaños y celebraciones. Consumición mínima de{' '}
-          {TERRACE_MIN_CONSUMPTION}€. Sujeto a confirmación de disponibilidad.
-        </span>
+        <span className="text-sm font-medium text-foreground underline underline-offset-4">{t.teaser}</span>
+        <span className="text-xs text-muted-foreground">{t.teaserText(TERRACE_MIN_CONSUMPTION)}</span>
       </button>
     )
   }
 
   if (sent) {
     return (
-      <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-4 text-sm">
-        <p className="font-medium text-amber-700">Solicitud enviada</p>
-        <p className="mt-1 text-muted-foreground">
-          Hemos recibido tu solicitud para la Terraza Superior. Nos pondremos en contacto
-          contigo en breve para confirmar la disponibilidad.
-        </p>
+      <div className="rounded-md border border-border bg-card px-4 py-4 text-sm" role="status">
+        <p className="font-medium text-foreground">{t.sentTitle}</p>
+        <p className="mt-1 text-muted-foreground">{t.sentText}</p>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-md border border-amber-500/40 bg-amber-500/5 p-4">
+    <div className="flex flex-col gap-4 rounded-md border border-border bg-card p-4">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-semibold text-amber-700">Terraza Superior — Evento especial</h3>
-          <p className="text-xs text-muted-foreground">
-            Consumición mínima de {TERRACE_MIN_CONSUMPTION}€. Esta solicitud no se confirma
-            automáticamente: te contactaremos para cerrar los detalles.
-          </p>
+          <h3 className="font-serif text-lg text-foreground">{t.title}</h3>
+          <p className="text-xs text-muted-foreground">{t.intro(TERRACE_MIN_CONSUMPTION)}</p>
         </div>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="text-xs text-muted-foreground underline"
+          className="min-h-11 px-2 text-xs text-muted-foreground underline"
         >
-          Cerrar
+          {t.close}
         </button>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2">
-          <Label htmlFor="terrace-date">Fecha</Label>
+          <Label htmlFor="terrace-date">{t.date}</Label>
           <Input
             id="terrace-date"
             type="date"
+            className="h-11"
             min={today}
             value={date}
             onChange={(e) => {
@@ -132,14 +123,14 @@ export function TerraceRequestForm() {
           />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="terrace-time">Hora</Label>
+          <Label htmlFor="terrace-time">{t.time}</Label>
           <select
             id="terrace-time"
             value={time}
             onChange={(e) => setTime(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-11 rounded-md border border-input bg-background px-3 text-sm"
           >
-            <option value="">Selecciona una hora</option>
+            <option value="">{t.pickTime}</option>
             {slots.map((s) => (
               <option key={s.value} value={s.value}>
                 {s.label}
@@ -150,10 +141,11 @@ export function TerraceRequestForm() {
       </div>
 
       <div className="flex flex-col gap-2">
-        <Label htmlFor="terrace-guests">Número de invitados</Label>
+        <Label htmlFor="terrace-guests">{t.guests}</Label>
         <Input
           id="terrace-guests"
           type="number"
+          className="h-11"
           min={1}
           max={MAX_TERRACE_GUESTS}
           value={guestCount}
@@ -163,46 +155,41 @@ export function TerraceRequestForm() {
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="terrace-name">Nombre completo</Label>
-          <Input id="terrace-name" value={name} onChange={(e) => setName(e.target.value)} />
+          <Label htmlFor="terrace-name">{t.name}</Label>
+          <Input id="terrace-name" className="h-11" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="terrace-phone">Teléfono</Label>
-          <Input id="terrace-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <Label htmlFor="terrace-phone">{t.phone}</Label>
+          <Input id="terrace-phone" className="h-11" autoComplete="tel" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="terrace-email">Email</Label>
-          <Input id="terrace-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Label htmlFor="terrace-email">{t.email}</Label>
+          <Input id="terrace-email" className="h-11" autoComplete="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
         <div className="flex flex-col gap-2 sm:col-span-2">
-          <Label htmlFor="terrace-notes">
-            Notas <span className="text-muted-foreground">(opcional)</span>
-          </Label>
+          <Label htmlFor="terrace-notes">{t.notes}</Label>
           <Textarea
             id="terrace-notes"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Tipo de evento, decoración, catering..."
+            placeholder={t.notesPlaceholder}
             rows={3}
           />
         </div>
       </div>
 
-      <label className="flex items-start gap-2 text-xs text-muted-foreground">
+      <label className="flex min-h-11 items-start gap-2 text-xs text-muted-foreground">
         <input
           type="checkbox"
           checked={accepted}
           onChange={(e) => setAccepted(e.target.checked)}
           className="mt-0.5"
         />
-        <span>
-          He leído y acepto la consumición mínima de {TERRACE_MIN_CONSUMPTION}€ para la
-          Terraza Superior.
-        </span>
+        <span>{t.accept(TERRACE_MIN_CONSUMPTION)}</span>
       </label>
 
       <Button type="button" onClick={handleSend} disabled={!canSubmit} className={cn('w-full')}>
-        {isPending ? 'Enviando…' : 'Enviar solicitud'}
+        {isPending ? t.sending : t.send}
       </Button>
     </div>
   )

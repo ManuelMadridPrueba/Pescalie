@@ -68,6 +68,29 @@ export type Dict = {
     change: string
     another: string
     calendarTitle: string
+    ref: string
+  }
+  terrace: {
+    teaser: string
+    teaserText: (min: number) => string
+    title: string
+    intro: (min: number) => string
+    close: string
+    date: string
+    time: string
+    pickTime: string
+    guests: string
+    name: string
+    phone: string
+    email: string
+    notes: string
+    notesPlaceholder: string
+    accept: (min: number) => string
+    send: string
+    sending: string
+    sentTitle: string
+    sentText: string
+    sendError: string
   }
   footer: { phone: string; staff: string; poweredBy: string; back: string }
   languages: string
@@ -150,6 +173,29 @@ export const DICTS: Record<Lang, Dict> = {
       change: '¿Cambios o cancelación? Escríbenos por WhatsApp',
       another: 'Hacer otra reserva',
       calendarTitle: 'Mesa en El Pirata',
+      ref: 'Código de reserva',
+    },
+    terrace: {
+      teaser: '¿Un evento o una celebración? Terraza Superior',
+      teaserText: (min) => `Zona privada para cumpleaños y celebraciones, con consumición mínima de ${min} €. Lo confirmamos nosotros.`,
+      title: 'Terraza Superior para eventos',
+      intro: (min) => `Consumición mínima de ${min} €. Esta solicitud no se confirma al momento: te contactamos para cerrar los detalles.`,
+      close: 'Cerrar',
+      date: 'Fecha',
+      time: 'Hora',
+      pickTime: 'Elige una hora',
+      guests: 'Número de invitados',
+      name: 'Nombre completo',
+      phone: 'Teléfono',
+      email: 'Email',
+      notes: 'Notas (opcional)',
+      notesPlaceholder: 'Tipo de evento, decoración, menú…',
+      accept: (min) => `He leído y acepto la consumición mínima de ${min} € para la Terraza Superior.`,
+      send: 'Enviar solicitud',
+      sending: 'Enviando…',
+      sentTitle: 'Solicitud enviada',
+      sentText: 'Hemos recibido tu solicitud para la Terraza Superior. Te contactamos en breve para confirmar la disponibilidad.',
+      sendError: 'No se pudo enviar la solicitud. Inténtalo de nuevo o escríbenos por WhatsApp.',
     },
     footer: { phone: 'Teléfono', staff: 'Acceso del equipo', poweredBy: 'Reservas con Pescalie', back: 'Volver a la web del restaurante' },
     languages: 'Idioma',
@@ -226,6 +272,29 @@ export const DICTS: Record<Lang, Dict> = {
       change: 'Changes or cancellation? Message us on WhatsApp',
       another: 'Make another booking',
       calendarTitle: 'Table at El Pirata',
+      ref: 'Booking code',
+    },
+    terrace: {
+      teaser: 'An event or a celebration? Upper Terrace',
+      teaserText: (min) => `A private area for birthdays and celebrations, with a minimum spend of €${min}. We confirm it personally.`,
+      title: 'Upper Terrace for events',
+      intro: (min) => `Minimum spend €${min}. This request is not confirmed instantly: we will contact you to arrange the details.`,
+      close: 'Close',
+      date: 'Date',
+      time: 'Time',
+      pickTime: 'Choose a time',
+      guests: 'Number of guests',
+      name: 'Full name',
+      phone: 'Phone',
+      email: 'Email',
+      notes: 'Notes (optional)',
+      notesPlaceholder: 'Type of event, decoration, menu…',
+      accept: (min) => `I have read and accept the €${min} minimum spend for the Upper Terrace.`,
+      send: 'Send request',
+      sending: 'Sending…',
+      sentTitle: 'Request sent',
+      sentText: 'We have received your request for the Upper Terrace. We will contact you shortly to confirm availability.',
+      sendError: 'The request could not be sent. Please try again or message us on WhatsApp.',
     },
     footer: { phone: 'Phone', staff: 'Staff access', poweredBy: 'Bookings by Pescalie', back: 'Back to the restaurant website' },
     languages: 'Language',
@@ -302,6 +371,29 @@ export const DICTS: Record<Lang, Dict> = {
       change: 'Änderungen oder Stornierung? Schreiben Sie uns auf WhatsApp',
       another: 'Weitere Reservierung',
       calendarTitle: 'Tisch im El Pirata',
+      ref: 'Reservierungscode',
+    },
+    terrace: {
+      teaser: 'Ein Event oder eine Feier? Obere Terrasse',
+      teaserText: (min) => `Privater Bereich für Geburtstage und Feiern, Mindestverzehr ${min} €. Wir bestätigen persönlich.`,
+      title: 'Obere Terrasse für Events',
+      intro: (min) => `Mindestverzehr ${min} €. Diese Anfrage wird nicht sofort bestätigt: Wir melden uns, um die Details abzustimmen.`,
+      close: 'Schließen',
+      date: 'Datum',
+      time: 'Uhrzeit',
+      pickTime: 'Uhrzeit wählen',
+      guests: 'Anzahl der Gäste',
+      name: 'Vollständiger Name',
+      phone: 'Telefon',
+      email: 'E-Mail',
+      notes: 'Notizen (optional)',
+      notesPlaceholder: 'Art der Feier, Dekoration, Menü…',
+      accept: (min) => `Ich habe den Mindestverzehr von ${min} € für die Obere Terrasse gelesen und akzeptiere ihn.`,
+      send: 'Anfrage senden',
+      sending: 'Wird gesendet…',
+      sentTitle: 'Anfrage gesendet',
+      sentText: 'Wir haben Ihre Anfrage für die Obere Terrasse erhalten und melden uns in Kürze, um die Verfügbarkeit zu bestätigen.',
+      sendError: 'Die Anfrage konnte nicht gesendet werden. Bitte erneut versuchen oder auf WhatsApp schreiben.',
     },
     footer: { phone: 'Telefon', staff: 'Zugang für das Team', poweredBy: 'Reservierungen mit Pescalie', back: 'Zur Website des Restaurants' },
     languages: 'Sprache',
