@@ -12,7 +12,7 @@ export const RESTAURANT = {
   phoneHref: 'tel:+34928915398',
   whatsapp: 'https://wa.me/34649940831',
   maps: 'https://www.google.com/maps/search/?api=1&query=Restaurante+Cofradia+de+Pescadores+El+Pirata+Castillo+del+Romeral',
-  web: 'https://restaurante-el-pirata.vercel.app',
+  web: 'https://elpirata.pescalie.com',
 }
 
 export const homePath = (lang: Lang) => (lang === 'es' ? '/' : `/${lang}`)
