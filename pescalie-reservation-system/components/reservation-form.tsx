@@ -205,7 +205,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-8" noValidate>
       {/* 1. Personas */}
-      <fieldset className="flex flex-col gap-3">
+      <fieldset className="min-w-0 flex flex-col gap-3">
         <legend className="mb-3 font-serif text-xl">
           <span className="text-primary">1.</span> {t.steps.party}
         </legend>
@@ -235,7 +235,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
       {/* 2. Día */}
       {partySize && (
         <div ref={dateRef} className="scroll-mt-6">
-          <fieldset className="flex flex-col gap-3">
+          <fieldset className="min-w-0 flex flex-col gap-3">
             <legend className="mb-3 font-serif text-xl">
               <span className="text-primary">2.</span> {t.steps.date}
             </legend>
@@ -295,7 +295,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
       {/* 3. Hora */}
       {partySize && date && (
         <div ref={timeRef} className="scroll-mt-6">
-          <fieldset className="flex flex-col gap-3">
+          <fieldset className="min-w-0 flex flex-col gap-3">
             <legend className="mb-3 font-serif text-xl">
               <span className="text-primary">3.</span> {t.steps.time}{' '}
               <span className="text-base text-muted-foreground">{formatLongDate(date, lang)}</span>
@@ -361,7 +361,7 @@ export function ReservationForm({ lang }: { lang: Lang }) {
       {/* 4. Datos */}
       {partySize && date && time && (
         <div ref={detailsRef} className="scroll-mt-6">
-          <fieldset className="flex flex-col gap-4">
+          <fieldset className="min-w-0 flex flex-col gap-4">
             <legend className="mb-3 font-serif text-xl">
               <span className="text-primary">4.</span> {t.steps.details}
             </legend>
