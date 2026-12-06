@@ -1,6 +1,6 @@
 -- =============================================================================
 -- El Pirata · Reservas · Migración 002
--- Aforo por mesas (20 mesas de 4), cada reserva ocupa la mesa 2 horas,
+-- Aforo por mesas (10 mesas de 4), cada reserva ocupa la mesa 2 h 30 min,
 -- horario por días de la semana y días especiales (festivos que abrimos,
 -- días que cerramos).
 --
@@ -53,6 +53,9 @@ on conflict do nothing;
 --   select u.email, s.created_at from public.staff s join auth.users u on u.id = s.user_id;
 -- Y en Supabase > Authentication > Sign In / Providers, desactiva «Allow new users to sign up».
 
+-- GRAVE en producción: esta política dejaba a cualquiera con la clave pública
+-- (que va dentro de la web) leer nombre, teléfono y email de las reservas confirmadas.
+drop policy if exists "reservations_select_public_confirmed" on public.reservations;
 drop policy if exists "reservations_select_authenticated" on public.reservations;
 drop policy if exists "reservations_select_staff" on public.reservations;
 create policy "reservations_select_staff" on public.reservations for select to authenticated using (public.is_staff());
@@ -66,15 +69,15 @@ create policy "reservations_update_staff" on public.reservations for update to a
 -- -----------------------------------------------------------------------------
 create table if not exists public.booking_settings (
   id boolean primary key default true check (id),
-  total_tables integer not null default 20 check (total_tables > 0),
+  total_tables integer not null default 10 check (total_tables > 0),
   seats_per_table integer not null default 4 check (seats_per_table > 0),
-  duration_minutes integer not null default 120 check (duration_minutes between 30 and 300),
-  max_online_party integer not null default 8 check (max_online_party > 0),
+  duration_minutes integer not null default 150 check (duration_minutes between 30 and 300),
+  max_online_party integer not null default 4 check (max_online_party > 0),
   first_slot text not null default '12:00',
   last_slot text not null default '22:00',
   slot_step_minutes integer not null default 30,
   -- Días que abre normalmente (ISO: 1 = lunes … 7 = domingo).
-  open_weekdays integer[] not null default '{3,4,5,6,7}'
+  open_weekdays integer[] not null default '{1,2,3,4,5,6,7}'
 );
 insert into public.booking_settings (id) values (true) on conflict (id) do nothing;
 
@@ -100,15 +103,8 @@ create policy "special_days_read_all" on public.special_days for select to anon,
 drop policy if exists "special_days_write_staff" on public.special_days;
 create policy "special_days_write_staff" on public.special_days for all to authenticated using (public.is_staff()) with check (public.is_staff());
 
--- Festivos nacionales que caen en lunes o martes (comprobados).
--- Añade aquí o desde el panel los festivos de Canarias y de San Bartolomé de Tirajana.
-insert into public.special_days (day, is_open, note) values
-  ('2026-12-08', true, 'Inmaculada Concepción'),
-  ('2027-08-16', true, 'Asunción (trasladado)'),
-  ('2027-10-12', true, 'Fiesta Nacional'),
-  ('2027-11-01', true, 'Todos los Santos'),
-  ('2027-12-06', true, 'Día de la Constitución')
-on conflict (day) do nothing;
+-- El restaurante abre todos los días: desde el panel se cierra un día concreto
+-- (vacaciones, evento privado) y, si algún día se cambia open_weekdays, se abre un festivo.
 
 -- -----------------------------------------------------------------------------
 -- 4. Funciones
@@ -368,10 +364,24 @@ returns integer language sql stable security definer set search_path = '' as $$
   select case
     when p_time !~ '^\d{2}:\d{2}$' or not public.is_open_day(p_date) then 0
     else greatest(0, public.free_tables_at(p_date, public.hhmm_to_min(p_time)))
-         * (select s.seats_per_table from public.booking_settings s limit 1)
-  end;
+  end;  -- mesas libres, como devolvía la versión anterior
 $$;
 
+-- Solicitudes de la terraza superior (tabla creada fuera de los scripts): límites de tamaño
+-- para que nadie pueda llenarla con textos enormes. NOT VALID: no revisa filas antiguas.
+do $$
+begin
+  if to_regclass('public.terrace_requests') is not null
+     and not exists (select 1 from pg_constraint where conname = 'terrace_requests_sizes') then
+    alter table public.terrace_requests add constraint terrace_requests_sizes check (
+      length(name) <= 120 and length(phone) <= 30 and length(email) <= 200
+      and coalesce(length(notes), 0) <= 1000 and guest_count between 1 and 60
+      and event_date <= current_date + 365
+    ) not valid;
+  end if;
+end $$;
+
+-- Las reservas antiguas tienen tables_needed calculado en la sección 1.
 grant execute on function public.is_open_day(date) to anon, authenticated;
 grant execute on function public.open_days(date, date) to anon, authenticated;
 grant execute on function public.day_availability(date) to anon, authenticated;

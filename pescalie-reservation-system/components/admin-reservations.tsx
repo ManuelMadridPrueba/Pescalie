@@ -133,7 +133,7 @@ export function AdminReservations({
         <SummaryStat label="Reservas del día" value={dayRows.length} />
         <SummaryStat label="Confirmadas" value={dayRows.filter((r) => r.status === 'confirmada').length} />
         <SummaryStat label="Canceladas" value={dayRows.filter((r) => r.status === 'cancelada').length} />
-        <SummaryStat label="Comensales" value={confirmedGuests} hint={`${TOTAL_TABLES} mesas de ${SEATS_PER_TABLE}; cada reserva ocupa 2 h`} />
+        <SummaryStat label="Comensales" value={confirmedGuests} hint={`${TOTAL_TABLES} mesas de ${SEATS_PER_TABLE}; cada reserva ocupa 2 h 30 min`} />
       </div>
 
       <p className="text-sm text-muted-foreground">{formatLongDate(date)}</p>

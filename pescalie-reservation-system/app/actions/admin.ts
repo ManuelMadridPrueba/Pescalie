@@ -3,7 +3,8 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
-import type { ReservationStatus } from '@/lib/reservations'
+import { formatLongDate, type ReservationStatus } from '@/lib/reservations'
+import { sendReservationCancellationEmail } from '@/lib/email'
 
 export async function signOutAction() {
   const supabase = await createClient()
@@ -57,11 +58,24 @@ export async function updateReservationStatus(
       }
     }
   } else {
-    const { data, error } = await supabase.from('reservations').update({ status }).eq('id', id).select('id')
+    const { data, error } = await supabase
+      .from('reservations')
+      .update({ status })
+      .eq('id', id)
+      .select('name, email, reservation_date, reservation_time, party_size')
     if (error || !data?.length) {
       if (error) console.error('[admin] updateReservationStatus:', error.message)
       return { ok: false, message: 'No se pudo actualizar el estado.' }
     }
+    // Avisamos al cliente de la cancelación.
+    const r = data[0]
+    await sendReservationCancellationEmail({
+      clientEmail: r.email,
+      clientName: r.name,
+      formattedDate: formatLongDate(r.reservation_date),
+      time: r.reservation_time,
+      partySize: r.party_size,
+    })
   }
 
   revalidatePath('/admin')

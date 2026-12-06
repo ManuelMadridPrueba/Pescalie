@@ -1,10 +1,10 @@
 // Reglas de reserva de El Pirata. Deben coincidir con booking_settings
 // (scripts/002_mesas_y_dias_especiales.sql); la base de datos es quien decide.
 
-export const TOTAL_TABLES = 20
+export const TOTAL_TABLES = 10
 export const SEATS_PER_TABLE = 4
-export const MAX_ONLINE_PARTY = 8
-export const DURATION_MINUTES = 120
+export const MAX_ONLINE_PARTY = 4
+export const DURATION_MINUTES = 150
 export const FIRST_SLOT = '12:00'
 export const LAST_SLOT = '22:00'
 export const SLOT_STEP_MINUTES = 30
@@ -62,6 +62,16 @@ export const ALL_SLOTS: string[] = (() => {
   for (let t = toMinutes(FIRST_SLOT); t <= toMinutes(LAST_SLOT); t += SLOT_STEP_MINUTES) out.push(toHHMM(t))
   return out
 })()
+
+/** Horas reservables de un día; si es hoy, sin las que ya han pasado (hora de Canarias). */
+export function getSlotsForDate(dateISO: string): TimeSlot[] {
+  const isToday = dateISO === todayISO()
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
+  const nowMin = toMinutes(parts)
+  return ALL_SLOTS.filter((s) => !isToday || toMinutes(s) > nowMin).map((value) => ({ value, label: value }))
+}
+
+export type TimeSlot = { value: string; label: string }
 
 /** Fecha de hoy (YYYY-MM-DD) en Canarias, sea cual sea el huso del servidor o del móvil. */
 export function todayISO(): string {

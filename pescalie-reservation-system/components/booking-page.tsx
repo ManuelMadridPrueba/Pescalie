@@ -1,6 +1,7 @@
 import Image from 'next/image'
 import Link from 'next/link'
 import { ReservationForm } from '@/components/reservation-form'
+import { TerraceRequestForm } from '@/components/terrace-request-form'
 import { DICTS, LANGS, RESTAURANT, homePath, type Lang } from '@/lib/i18n'
 
 const LANG_NAMES: Record<Lang, string> = { es: 'Español', en: 'English', de: 'Deutsch' }
@@ -50,6 +51,10 @@ export function BookingPage({ lang }: { lang: Lang }) {
         <section className="mx-auto max-w-3xl px-5 py-8 pb-16" aria-label={t.formTitle}>
           <div className="rounded-lg border border-border bg-card p-5 sm:p-8">
             <ReservationForm lang={lang} />
+          </div>
+          {/* Eventos en la terraza superior: solicitud que el restaurante confirma después. */}
+          <div className="mt-6">
+            <TerraceRequestForm />
           </div>
         </section>
       </main>

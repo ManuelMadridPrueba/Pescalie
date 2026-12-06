@@ -41,8 +41,7 @@ export function AdminSpecialDays({ days, today }: { days: SpecialDay[]; today: s
       <div>
         <h2 className="font-serif text-xl">Días especiales</h2>
         <p className="text-sm text-muted-foreground">
-          Normalmente se reserva de miércoles a domingo. Abre aquí un festivo que caiga en lunes o martes, o cierra un día
-          concreto.
+          Se reserva todos los días. Cierra aquí un día concreto (vacaciones, evento privado) o vuelve a abrirlo.
         </p>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">

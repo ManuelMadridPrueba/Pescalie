@@ -1,7 +1,8 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
-import { ALL_SLOTS, MAX_ONLINE_PARTY, TAGS, todayISO, type Tag } from '@/lib/reservations'
+import { ALL_SLOTS, MAX_ONLINE_PARTY, TAGS, formatLongDate, todayISO, type Tag } from '@/lib/reservations'
+import { sendNewReservationAdminAlert, sendReservationConfirmationEmail } from '@/lib/email'
 import { LANGS, type Lang } from '@/lib/i18n'
 
 export type CreateReservationInput = {
@@ -90,5 +91,27 @@ export async function createReservationAction(input: CreateReservationInput): Pr
     }
     return { ok: false, error: map[result?.error ?? ''] ?? 'generic' }
   }
+  // Emails de confirmación y aviso al restaurante (si fallan, la reserva sigue valiendo).
+  await Promise.all([
+    sendReservationConfirmationEmail({
+      clientEmail: email,
+      clientName: name,
+      formattedDate: formatLongDate(input.date, lang),
+      time: input.time,
+      partySize,
+      lang,
+    }),
+    sendNewReservationAdminAlert({
+      formattedDate: formatLongDate(input.date),
+      time: input.time,
+      partySize,
+      clientName: name,
+      clientPhone: phone,
+      notes,
+      tags,
+      lang,
+    }),
+  ])
+
   return { ok: true, id: result.id ?? '' }
 }
